@@ -1,8 +1,7 @@
 """Spiritual Agent for Project Athena."""
 
 import json
-from datetime import datetime, date, timedelta
-from pathlib import Path
+from datetime import date, timedelta
 from typing import Any, Optional
 
 from .base_agent import BaseAgent
@@ -203,47 +202,27 @@ class SpiritualAgent(BaseAgent):
             url="https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng",
         )
     
-    async def _get_scripture(self, lesson: ComeFollowMeLesson) -> dict[str, Any]:
-        """Get a scripture verse related to the lesson."""
-        if not self.llm_service:
-            return self._default_scripture(lesson)
-        
-        try:
-            prompt = f"""Based on this Come, Follow Me lesson:
-Title: {lesson.title}
-Scripture Reference: {lesson.scripture_reference}
-
-Provide ONE meaningful scripture verse that captures the essence of this lesson.
-Include the verse reference and the full text.
-
-Return JSON:
-{{
-  "reference": "Book Chapter:Verse (e.g., 'John 3:16')",
-  "text": "The full verse text",
-  "application": "A brief thought on how to apply this verse today (1-2 sentences)"
-}}"""
-
-            result = await self.llm_service.complete_json(
-                prompt=prompt,
-                system_prompt="You are a scripture study assistant. Provide accurate scripture quotes and practical applications.",
-                max_tokens=300,
-            )
-            
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"Scripture selection failed: {e}")
-            return self._default_scripture(lesson)
-    
     def _default_scripture(self, lesson: ComeFollowMeLesson) -> dict[str, Any]:
         """Return default scripture when LLM fails."""
         # Extract scripture chapters from the lesson reference
         scripture_chapters = lesson.scripture_reference
         
+        # Try to provide a more meaningful default by extracting a key verse reference
+        # For example, "Moses 1:39" becomes the reference, and we can suggest reading that verse
+        key_verse = scripture_chapters
+        if ":" in scripture_chapters:
+            # If it's already a verse reference, use it
+            key_verse = scripture_chapters.split(";")[0].strip()  # Take first verse if multiple
+        elif ";" in scripture_chapters:
+            # If multiple chapters, take the first one and suggest a key verse
+            first_chapter = scripture_chapters.split(";")[0].strip()
+            # Try to find a common key verse for that chapter
+            key_verse = f"{first_chapter}:1"  # Default to verse 1
+        
         return {
-            "reference": scripture_chapters,
-            "text": f"Study {scripture_chapters} from the Old Testament this week.",
-            "application": f"Read and ponder {scripture_chapters}. Consider how these scriptures apply to your life today.",
+            "reference": key_verse,
+            "text": f"Read {scripture_chapters} and focus on {key_verse} as a key verse for this week's study.",
+            "application": f"As you study {scripture_chapters} this week, consider how the principles taught apply to your daily life. Look for ways to draw closer to God and follow His teachings.",
             "chapters": scripture_chapters,  # Include the full chapter reference
         }
     
@@ -287,12 +266,10 @@ Return JSON:
             
             if not lesson_content:
                 self.logger.warning("Could not fetch lesson content, using fallback")
-                # Fallback to simple chunk from lesson summary
-                return [{
-                    "index": 0,
-                    "text": lesson.summary or lesson.title,
-                    "scripture_reference": lesson.scripture_reference,
-                }]
+                # Fallback to meaningful chunks from lesson info
+                # Create 5-7 chunks based on the lesson title and scripture reference
+                chunks = self._create_fallback_chunks(lesson)
+                return chunks
             
             # Break lesson into chunks using LLM
             chunks = await self._break_lesson_into_chunks(lesson_content, lesson)
@@ -304,12 +281,8 @@ Return JSON:
             
         except Exception as e:
             self.logger.error(f"Error generating chunks: {e}")
-            # Fallback to simple chunk
-            return [{
-                "index": 0,
-                "text": lesson.summary or lesson.title,
-                "scripture_reference": lesson.scripture_reference,
-            }]
+            # Fallback to meaningful chunks
+            return self._create_fallback_chunks(lesson)
     
     async def _break_lesson_into_chunks(
         self,
@@ -368,11 +341,13 @@ Return ONLY the JSON array, no other text."""
                 "complete on its own."
             )
             
+            # Use retry_count=1 for fast failure and early fallback
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 max_tokens=4000,
                 temperature=0.3,
+                retry_count=1,  # Reduced retries for faster fallback
             )
             
             # Handle both list and dict with 'chunks' key
@@ -408,8 +383,26 @@ Return ONLY the JSON array, no other text."""
             
             return validated_chunks
             
+        except (ValueError, RuntimeError) as e:
+            error_msg = str(e)
+            if "empty response" in error_msg.lower() or "Response length: 0" in error_msg:
+                self.logger.warning(
+                    f"Error breaking lesson into chunks: LLM returned empty response. "
+                    f"Using fallback paragraph splitting."
+                )
+            elif "circuit breaker" in error_msg.lower():
+                self.logger.warning(
+                    f"Error breaking lesson into chunks: Circuit breaker is open. "
+                    f"Using fallback paragraph splitting."
+                )
+            else:
+                self.logger.warning(
+                    f"Error breaking lesson into chunks: {type(e).__name__}: {error_msg[:200]}. "
+                    f"Using fallback paragraph splitting."
+                )
+            return self._simple_paragraph_split(lesson_content, lesson)
         except Exception as e:
-            self.logger.error(f"Error breaking lesson into chunks: {e}")
+            self.logger.warning(f"Error breaking lesson into chunks: {type(e).__name__}: {e}. Using fallback.")
             return self._simple_paragraph_split(lesson_content, lesson)
     
     def _simple_paragraph_split(
@@ -614,11 +607,13 @@ Return ONLY the JSON array, no other text."""
                 "scripture quotes and practical applications."
             )
             
+            # Use retry_count=1 for fast failure and early fallback
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 max_tokens=800,
                 temperature=0.5,
+                retry_count=1,  # Reduced retries for faster fallback
             )
             
             # Handle both list and dict with 'scriptures' key
@@ -630,7 +625,7 @@ Return ONLY the JSON array, no other text."""
                 # Single scripture returned as dict
                 scriptures = [result]
             else:
-                self.logger.warning("Unexpected LLM response format for scriptures")
+                self.logger.warning("Unexpected LLM response format for scriptures, using fallback")
                 return [self._default_scripture(lesson)]
             
             # Validate scriptures
@@ -644,12 +639,31 @@ Return ONLY the JSON array, no other text."""
                     })
             
             if not validated_scriptures:
+                self.logger.warning("No valid scriptures generated, using fallback")
                 return [self._default_scripture(lesson)]
             
             return validated_scriptures
             
+        except (ValueError, RuntimeError) as e:
+            error_msg = str(e)
+            if "empty response" in error_msg.lower() or "Response length: 0" in error_msg:
+                self.logger.warning(
+                    f"Error getting scriptures for chunk: LLM returned empty response. "
+                    f"Using fallback default scripture."
+                )
+            elif "circuit breaker" in error_msg.lower():
+                self.logger.warning(
+                    f"Error getting scriptures for chunk: Circuit breaker is open. "
+                    f"Using fallback default scripture."
+                )
+            else:
+                self.logger.warning(
+                    f"Error getting scriptures for chunk: {type(e).__name__}: {error_msg[:200]}. "
+                    f"Using fallback default scripture."
+                )
+            return [self._default_scripture(lesson)]
         except Exception as e:
-            self.logger.error(f"Error getting scriptures for chunk: {e}")
+            self.logger.warning(f"Error getting scriptures for chunk: {type(e).__name__}: {e}. Using fallback.")
             return [self._default_scripture(lesson)]
     
     def _load_cached_chunks(self, week: int) -> Optional[list[dict[str, Any]]]:
@@ -710,6 +724,49 @@ Return ONLY the JSON array, no other text."""
             self.logger.debug(f"Error loading cached chunks: {e}")
             return None
     
+    def _create_fallback_chunks(self, lesson: ComeFollowMeLesson) -> list[dict[str, Any]]:
+        """
+        Create meaningful fallback chunks when lesson content isn't available.
+        
+        Args:
+            lesson: ComeFollowMeLesson object
+            
+        Returns:
+            List of chunk dictionaries with meaningful content
+        """
+        chunks = []
+        
+        # Create 5-7 chunks with meaningful prompts for study
+        study_prompts = [
+            f"Read {lesson.scripture_reference} and identify the main themes and principles taught.",
+            f"Consider how the events and teachings in {lesson.scripture_reference} relate to your life today.",
+            f"Look for examples of faith, obedience, and God's love in {lesson.scripture_reference}.",
+            f"Reflect on how you can apply the principles from {lesson.scripture_reference} in your daily actions.",
+            f"Study {lesson.scripture_reference} and identify questions you have or insights you gain.",
+            f"Consider how the teachings in {lesson.scripture_reference} strengthen your testimony.",
+            f"Look for ways to share what you learn from {lesson.scripture_reference} with others.",
+        ]
+        
+        # Use lesson summary if available, otherwise use title
+        intro_text = lesson.summary or f"This week we study {lesson.title} ({lesson.scripture_reference})."
+        
+        # First chunk: Introduction
+        chunks.append({
+            "index": 0,
+            "text": f"{intro_text}\n\nThis week's focus: {lesson.scripture_reference}",
+            "scripture_reference": lesson.scripture_reference,
+        })
+        
+        # Add 4-6 more chunks with study prompts
+        for i, prompt in enumerate(study_prompts[:6], start=1):
+            chunks.append({
+                "index": i,
+                "text": prompt,
+                "scripture_reference": lesson.scripture_reference,
+            })
+        
+        return chunks[:7]  # Limit to 7 chunks
+    
     def _save_cached_chunks(self, week: int, chunks: list[dict[str, Any]]) -> None:
         """
         Save chunks to daily state for caching.
@@ -750,116 +807,4 @@ Return ONLY the JSON array, no other text."""
         except Exception as e:
             self.logger.warning(f"Error saving cached chunks: {e}")
             # Non-critical, continue without caching
-    
-    def _get_previous_paragraph(self) -> Optional[str]:
-        """
-        Get previous day's highlight paragraph from archived state.
-        
-        Returns:
-            Previous paragraph text if found, None otherwise
-        """
-        try:
-            yesterday = date.today() - timedelta(days=1)
-            archive_path = self.config.get_archive_path()
-            archive_file = archive_path / f"daily_state_{yesterday.isoformat()}.json"
-            
-            if not archive_file.exists():
-                self.logger.debug(f"No archived state found for {yesterday}")
-                return None
-            
-            with open(archive_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            
-            # Extract highlight_paragraph from spiritual agent output
-            spiritual_output = data.get("outputs", {}).get("spiritual", {})
-            if spiritual_output:
-                spiritual_data = spiritual_output.get("data", {})
-                previous_paragraph = spiritual_data.get("highlight_paragraph")
-                if previous_paragraph:
-                    return previous_paragraph
-            
-            return None
-            
-        except Exception as e:
-            self.logger.debug(f"Error loading previous paragraph: {e}")
-            return None
-    
-    async def _get_interesting_paragraph(
-        self,
-        lesson_content: str,
-        previous_paragraph: Optional[str]
-    ) -> Optional[str]:
-        """
-        Use LLM to select the most interesting paragraph from lesson content.
-        
-        Args:
-            lesson_content: Full lesson text content
-            previous_paragraph: Previous day's paragraph to avoid (if any)
-        
-        Returns:
-            Selected paragraph text, or None if LLM fails
-        """
-        if not self.llm_service:
-            self.logger.warning("LLM service not available, cannot select interesting paragraph")
-            return None
-        
-        try:
-            # Build prompt
-            prompt_parts = [
-                "Read the following Come, Follow Me lesson content and select the ONE most interesting, insightful, or thought-provoking paragraph.",
-                "",
-                "Lesson Content:",
-                lesson_content,
-                "",
-                "Instructions:",
-                "1. Select exactly ONE complete paragraph from the lesson content above.",
-                "2. Choose the paragraph that is most interesting, insightful, or thought-provoking.",
-                "3. Return ONLY the paragraph text itself - do not add any commentary, explanation, or formatting.",
-                "4. The paragraph should be complete and meaningful on its own.",
-            ]
-            
-            if previous_paragraph:
-                prompt_parts.extend([
-                    "",
-                    "IMPORTANT: The paragraph you select must be DIFFERENT from this previous paragraph:",
-                    f'"{previous_paragraph}"',
-                    "Make sure to select a different paragraph that has not been used before.",
-                ])
-            
-            prompt = "\n".join(prompt_parts)
-            
-            system_prompt = (
-                "You are a scripture study assistant. Your task is to identify the most "
-                "interesting and insightful paragraph from Come, Follow Me lesson content. "
-                "Return only the paragraph text, nothing else."
-            )
-            
-            result = await self.llm_service.complete(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                max_tokens=500,
-                temperature=0.7,
-            )
-            
-            # Clean up the result - remove quotes, extra whitespace, etc.
-            paragraph = result.strip()
-            
-            # Remove surrounding quotes if present
-            if paragraph.startswith('"') and paragraph.endswith('"'):
-                paragraph = paragraph[1:-1]
-            elif paragraph.startswith("'") and paragraph.endswith("'"):
-                paragraph = paragraph[1:-1]
-            
-            # Verify it's different from previous if provided
-            if previous_paragraph:
-                # Simple similarity check - if too similar, try to get a different one
-                if paragraph.lower().strip() == previous_paragraph.lower().strip():
-                    self.logger.warning("LLM returned same paragraph as previous, will skip")
-                    return None
-            
-            return paragraph if paragraph else None
-            
-        except Exception as e:
-            self.logger.error(f"Error selecting interesting paragraph: {e}")
-            return None
 

@@ -153,8 +153,37 @@ class EmailService:
         # Spiritual
         if "spiritual" in data:
             spiritual = data["spiritual"].get("data", {})
-            if "summary" in spiritual:
-                lines.append("SPIRITUAL")
+            lines.append("SPIRITUAL")
+            if spiritual.get("lesson"):
+                lesson = spiritual["lesson"]
+                lines.append(f"Come, Follow Me - Week {spiritual.get('week', 'N/A')}")
+                lines.append(f"{lesson.get('title', 'This week\'s lesson')}")
+                lines.append("")
+            if spiritual.get("chunk_text"):
+                lines.append("Today's Reading:")
+                lines.append(spiritual["chunk_text"])
+                lines.append("")
+            elif spiritual.get("highlight_paragraph"):
+                lines.append("Today's Reading:")
+                lines.append(spiritual["highlight_paragraph"])
+                lines.append("")
+            if spiritual.get("scriptures"):
+                for scripture in spiritual["scriptures"][:3]:
+                    lines.append(f"{scripture.get('reference', 'Scripture')}")
+                    if scripture.get("text") and len(scripture["text"]) > 50:
+                        lines.append(f'"{scripture["text"]}"')
+                    if scripture.get("application"):
+                        lines.append(scripture["application"])
+                    lines.append("")
+            elif spiritual.get("scripture"):
+                scripture = spiritual["scripture"]
+                lines.append(f"{scripture.get('reference', 'Scripture')}")
+                if scripture.get("text") and len(scripture["text"]) > 50:
+                    lines.append(f'"{scripture["text"]}"')
+                if scripture.get("application"):
+                    lines.append(scripture["application"])
+                lines.append("")
+            elif spiritual.get("summary"):
                 lines.append(spiritual["summary"])
                 lines.append("")
         

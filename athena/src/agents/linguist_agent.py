@@ -309,7 +309,7 @@ Return JSON array:
                     "You are an Italian language teacher. "
                     "Provide accurate vocabulary with natural example sentences."
                 ),
-                max_tokens=1000,
+                max_tokens=2000,
             )
             
             # Handle response format (LLMService wraps arrays in {"items": [...]})
@@ -326,7 +326,18 @@ Return JSON array:
             return default[:count]
             
         except (ValueError, json.JSONDecodeError) as e:
-            self.logger.error(f"JSON parsing error in vocabulary generation: {e}")
+            # Log detailed error information
+            error_msg = str(e)
+            if isinstance(e, ValueError):
+                # ValueError from LLMService includes detailed parsing attempts
+                self.logger.error(f"JSON parsing error in vocabulary generation: {error_msg}")
+            else:
+                # JSONDecodeError from direct parsing
+                self.logger.error(
+                    f"JSON parsing error in vocabulary generation: {error_msg} "
+                    f"(line {e.lineno}, col {e.colno})"
+                )
+            # Re-raise to trigger fallback to default vocabulary
             raise
     
     def _default_vocabulary(self) -> list[dict[str, Any]]:

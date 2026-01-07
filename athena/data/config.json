@@ -9,10 +9,10 @@
   "email_recipient": "",
   
   "llm": {
-    "model": "deepseek-chat",
+    "model": "deepseek-reasoner",
     "temperature": 0.7,
     "max_tokens": 2000,
-    "timeout": 60
+    "timeout": 120
   },
   
   "agents": {
@@ -24,7 +24,7 @@
     },
     "calendar": {
       "enabled": true,
-      "timeout": 30,
+      "timeout": 75,
       "retry_count": 3,
       "retry_delay": 1.0
     },
@@ -48,13 +48,13 @@
     },
     "event_scout": {
       "enabled": true,
-      "timeout": 60,
+      "timeout": 75,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "spiritual": {
       "enabled": true,
-      "timeout": 90,
+      "timeout": 105,
       "retry_count": 3,
       "retry_delay": 1.0
     },

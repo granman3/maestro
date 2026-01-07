@@ -165,16 +165,36 @@ Consider:
 Return ONLY a JSON object:
 {{"score": <number 1-10>, "reasoning": "<brief explanation>"}}"""
 
+            # Use retry_count=1 for fast failure and early fallback
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are a sports science expert analyzing training data. Be conservative with high scores.",
                 max_tokens=200,
+                retry_count=1,  # Reduced retries for faster fallback
             )
             
             return int(result.get("score", 5))
             
+        except (ValueError, RuntimeError) as e:
+            error_msg = str(e)
+            if "empty response" in error_msg.lower() or "Response length: 0" in error_msg:
+                self.logger.warning(
+                    f"LLM recovery calculation failed: LLM returned empty response. "
+                    f"Using fallback simple recovery score."
+                )
+            elif "circuit breaker" in error_msg.lower():
+                self.logger.warning(
+                    f"LLM recovery calculation skipped: Circuit breaker is open. "
+                    f"Using fallback simple recovery score."
+                )
+            else:
+                self.logger.warning(
+                    f"LLM recovery calculation failed: {type(e).__name__}: {error_msg[:200]}. "
+                    f"Using fallback simple recovery score."
+                )
+            return self._simple_recovery_score(stats)
         except Exception as e:
-            self.logger.error(f"LLM recovery calculation failed: {e}")
+            self.logger.warning(f"LLM recovery calculation failed: {type(e).__name__}: {e}. Using fallback.")
             return self._simple_recovery_score(stats)
     
     def _simple_recovery_score(self, stats: AthleteStats) -> int:
@@ -255,10 +275,12 @@ Return ONLY a JSON object:
             weather_context = ""
             if weather_data and "conditions" in weather_data:
                 conditions = weather_data["conditions"]
+                precipitation_chance = conditions.get('precipitation_chance', 0)
                 weather_context = f"""
 Weather Conditions:
 - Temperature: {conditions.get('temperature_f', 'N/A')}°F
 - Conditions: {conditions.get('description', 'N/A')}
+- Precipitation chance: {precipitation_chance}%
 - Wind: {conditions.get('wind_speed_mph', 0)} mph
 - Alerts: {', '.join(conditions.get('alerts', [])) or 'None'}
 """
@@ -293,16 +315,36 @@ Return JSON:
   "alternative": "Indoor alternative if weather is bad"
 }}"""
 
+            # Use retry_count=1 for fast failure and early fallback
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are a personal fitness coach. Prioritize recovery and injury prevention.",
                 max_tokens=300,
+                retry_count=1,  # Reduced retries for faster fallback
             )
             
             return result
             
+        except (ValueError, RuntimeError) as e:
+            error_msg = str(e)
+            if "empty response" in error_msg.lower() or "Response length: 0" in error_msg:
+                self.logger.warning(
+                    f"LLM workout plan failed: LLM returned empty response. "
+                    f"Using fallback simple workout plan."
+                )
+            elif "circuit breaker" in error_msg.lower():
+                self.logger.warning(
+                    f"LLM workout plan skipped: Circuit breaker is open. "
+                    f"Using fallback simple workout plan."
+                )
+            else:
+                self.logger.warning(
+                    f"LLM workout plan failed: {type(e).__name__}: {error_msg[:200]}. "
+                    f"Using fallback simple workout plan."
+                )
+            return self._simple_workout_plan(recovery_score, weather_data)
         except Exception as e:
-            self.logger.error(f"LLM workout plan failed: {e}")
+            self.logger.warning(f"LLM workout plan failed: {type(e).__name__}: {e}. Using fallback.")
             return self._simple_workout_plan(recovery_score, weather_data)
     
     def _simple_workout_plan(

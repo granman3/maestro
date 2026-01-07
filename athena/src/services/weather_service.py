@@ -25,6 +25,7 @@ class WeatherConditions:
     visibility_miles: float
     clouds_percent: int
     location: str
+    precipitation_chance: int = 0  # Percent chance of precipitation (0-100)
     
     # Severity flags
     is_severe: bool = False
@@ -47,6 +48,7 @@ class WeatherConditions:
             "visibility_miles": self.visibility_miles,
             "clouds_percent": self.clouds_percent,
             "location": self.location,
+            "precipitation_chance": self.precipitation_chance,
             "is_severe": self.is_severe,
             "severity_type": self.severity_type,
             "alerts": self.alerts,
@@ -103,6 +105,7 @@ class WeatherService:
         Get current weather conditions for a location (Free Plan).
         
         Uses the /weather endpoint which is available in the free plan.
+        Also fetches forecast to get precipitation chance.
         
         Args:
             location: Location string (city, state or city, country)
@@ -164,7 +167,17 @@ class WeatherService:
                         ) as response:
                             if response.status == 200:
                                 data = await response.json()
-                                return self._parse_weather_response(data, loc_format)
+                                conditions = self._parse_weather_response(data, loc_format)
+                                
+                                # Get precipitation chance from forecast (next 3 hours)
+                                try:
+                                    precipitation_chance = await self._get_precipitation_chance(loc_format)
+                                    conditions.precipitation_chance = precipitation_chance
+                                except Exception as e:
+                                    logger.debug(f"Could not fetch precipitation chance: {e}")
+                                    # Continue without precipitation chance if forecast fails
+                                
+                                return conditions
                             
                             error_text = await response.text()
                             
@@ -240,7 +253,7 @@ class WeatherService:
         visibility_m = data.get("visibility", 10000)
         visibility_miles = round(visibility_m / 1609.34, 1)
         
-        # Create base conditions
+        # Create base conditions (precipitation_chance will be set separately from forecast)
         conditions = WeatherConditions(
             temperature_f=main.get("temp", 0),
             feels_like_f=main.get("feels_like", 0),
@@ -252,12 +265,49 @@ class WeatherService:
             visibility_miles=visibility_miles,
             clouds_percent=clouds.get("all", 0),
             location=data.get("name", location),
+            precipitation_chance=0,  # Will be set from forecast
         )
         
         # Check for severe conditions
         self._check_severity(conditions, weather)
         
         return conditions
+    
+    async def _get_precipitation_chance(self, location: str) -> int:
+        """
+        Get precipitation chance from forecast (next 3 hours).
+        
+        Args:
+            location: Location string
+            
+        Returns:
+            Precipitation chance as percentage (0-100)
+        """
+        try:
+            params = {
+                "q": location,
+                "appid": self.api_key,
+                "units": "imperial",
+                "cnt": 1,  # Just get the first forecast (next 3 hours)
+            }
+            
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{self.BASE_URL}/forecast",
+                    params=params,
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        forecast_list = data.get("list", [])
+                        if forecast_list:
+                            # Get precipitation probability from first forecast item
+                            pop = forecast_list[0].get("pop", 0)  # Probability of precipitation (0-1)
+                            return int(pop * 100)  # Convert to percentage
+        except Exception as e:
+            logger.debug(f"Error fetching precipitation chance: {e}")
+        
+        return 0  # Default to 0% if we can't fetch it
     
     def _degrees_to_compass(self, degrees: float) -> str:
         """Convert wind direction from degrees to compass direction."""

@@ -4,6 +4,7 @@ Current Weather Data:
 - Location: {location}
 - Temperature: {temperature}°F (feels like {feels_like}°F)
 - Conditions: {description}
+- Precipitation chance: {precipitation_chance}%
 - Wind: {wind_speed} mph from {wind_direction}
 - Humidity: {humidity}%
 - Visibility: {visibility} miles

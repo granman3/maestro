@@ -89,7 +89,6 @@ class OrchestratorAgent(BaseAgent):
             agent = SocialRadarAgent(
                 self.config,
                 self.llm_service,
-                self.oauth_manager,
             )
         elif agent_name == "fitness":
             agent = FitnessAgent(
@@ -372,12 +371,4 @@ class OrchestratorAgent(BaseAgent):
             "disabled": disabled,
             "total_agents": len(self._outputs),
         }
-    
-    def get_output(self, agent_name: str) -> Optional[AgentOutput]:
-        """Get the output of a specific agent."""
-        return self._outputs.get(agent_name)
-    
-    def get_all_outputs(self) -> dict[str, AgentOutput]:
-        """Get all agent outputs."""
-        return self._outputs.copy()
 

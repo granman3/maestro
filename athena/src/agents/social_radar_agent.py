@@ -20,8 +20,6 @@ class SocialRadarAgent(BaseAgent):
         self,
         config: Config,
         llm_service: Optional[Any] = None,
-        oauth_manager: Optional[Any] = None,
-        calendar_service: Optional[Any] = None,
     ):
         """
         Initialize Social Radar Agent.
@@ -29,8 +27,6 @@ class SocialRadarAgent(BaseAgent):
         Args:
             config: Application configuration
             llm_service: LLM service (unused)
-            oauth_manager: OAuth manager (unused)
-            calendar_service: Calendar service (unused)
         """
         super().__init__(config, llm_service)
     

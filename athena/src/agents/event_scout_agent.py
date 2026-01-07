@@ -1,7 +1,7 @@
 """Event Scout Agent for Project Athena."""
 
 from dataclasses import dataclass
-from datetime import datetime, date
+from datetime import datetime
 from typing import Any, Optional
 
 from .base_agent import BaseAgent
@@ -301,6 +301,7 @@ class EventScoutAgent(BaseAgent):
             events_text += f"\n   Online: {'Yes' if event.is_online else 'No'}"
             events_text += f"\n   Source: {event.source}"
         
+        # Try LLM scoring with reduced retries for faster fallback
         try:
             prompt = f"""Rate these events for a software engineer interested in:
 - Keywords: {', '.join(self.keywords)}
@@ -326,10 +327,12 @@ Return JSON:
   ]
 }}"""
 
+            # Use retry_count=1 for fast failure and early fallback
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are helping a software engineer find both relevant AND interesting tech and networking events. Balance keyword matching with novelty and engagement.",
                 max_tokens=800,
+                retry_count=1,  # Reduced retries for faster fallback
             )
             
             # Apply scores with combined weighting
@@ -346,10 +349,36 @@ Return JSON:
                     events_to_score[idx].relevance_score = combined_score
                     events_to_score[idx].relevance_reason = rating.get("reason", "")
             
-        except Exception as e:
-            self.logger.error(f"Relevance scoring failed: {e}")
+        except (ValueError, RuntimeError) as e:
+            # ValueError from LLMService indicates JSON parsing failure
+            # RuntimeError indicates LLM service failure (empty response, API errors, etc.)
+            error_msg = str(e)
+            if "empty response" in error_msg.lower() or "Response length: 0" in error_msg:
+                self.logger.warning(
+                    f"Relevance scoring failed: LLM returned empty response. "
+                    f"Falling back to keyword-based scoring immediately."
+                )
+            elif "circuit breaker" in error_msg.lower():
+                self.logger.warning(
+                    f"Relevance scoring skipped: Circuit breaker is open. "
+                    f"Falling back to keyword-based scoring."
+                )
+            else:
+                self.logger.warning(
+                    f"Relevance scoring failed: {type(e).__name__}: {error_msg[:200]}. "
+                    f"Falling back to keyword-based scoring."
+                )
             # Apply basic keyword scoring as fallback
-            for event in events_to_score:
+        except Exception as e:
+            self.logger.warning(
+                f"Relevance scoring failed: {type(e).__name__}: {e}. "
+                f"Falling back to keyword-based scoring."
+            )
+            # Apply basic keyword scoring as fallback
+        
+        # Apply fallback scoring if LLM failed (check if any events still have default score)
+        for event in events_to_score:
+            if event.relevance_score == 0.0:  # Default score indicates fallback needed
                 relevance_score = 5.0  # Base relevance
                 interesting_score = 5.0  # Base interesting
                 
@@ -374,7 +403,7 @@ Return JSON:
                 # Combined score
                 combined_score = (relevance_score * 0.6) + (interesting_score * 0.4)
                 event.relevance_score = min(10.0, combined_score)
-                event.relevance_reason = f"Relevance: {relevance_score:.1f}, Interesting: {interesting_score:.1f}"
+                event.relevance_reason = f"Relevance: {relevance_score:.1f}, Interesting: {interesting_score:.1f} (fallback scoring)"
         
         return events
     

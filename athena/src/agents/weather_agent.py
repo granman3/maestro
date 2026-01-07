@@ -101,6 +101,8 @@ class WeatherAgent(BaseAgent):
             f"(feels like {conditions.feels_like_f:.0f}°F). "
         )
         
+        summary += f"Precipitation chance: {conditions.precipitation_chance}%. "
+        
         if conditions.wind_speed_mph > 10:
             summary += f"Wind: {conditions.wind_speed_mph:.0f} mph {conditions.wind_direction}. "
         
@@ -165,6 +167,7 @@ class WeatherAgent(BaseAgent):
             prompt = f"""Given these weather conditions:
 - Temperature: {conditions.temperature_f}°F (feels like {conditions.feels_like_f}°F)
 - Description: {conditions.description}
+- Precipitation chance: {conditions.precipitation_chance}%
 - Wind: {conditions.wind_speed_mph} mph from {conditions.wind_direction}
 - Humidity: {conditions.humidity}%
 - Alerts: {', '.join(conditions.alerts) if conditions.alerts else 'None'}

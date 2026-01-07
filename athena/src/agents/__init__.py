@@ -1,5 +1,5 @@
 # Athena Agents Module
-from .base_agent import BaseAgent, ServiceAgent
+from .base_agent import BaseAgent
 from .orchestrator import OrchestratorAgent
 from .weather_agent import WeatherAgent
 from .calendar_agent import CalendarAgent
@@ -13,7 +13,6 @@ from .ghostwriter_agent import GhostwriterAgent
 
 __all__ = [
     "BaseAgent",
-    "ServiceAgent",
     "OrchestratorAgent",
     "WeatherAgent",
     "CalendarAgent",
