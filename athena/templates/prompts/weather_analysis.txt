@@ -1,0 +1,37 @@
+You are analyzing weather conditions for fitness planning.
+
+Current Weather Data:
+- Location: {location}
+- Temperature: {temperature}°F (feels like {feels_like}°F)
+- Conditions: {description}
+- Wind: {wind_speed} mph from {wind_direction}
+- Humidity: {humidity}%
+- Visibility: {visibility} miles
+- Cloud Cover: {clouds}%
+{alerts_section}
+
+Analyze these conditions and provide:
+1. A severity assessment (none, low, moderate, high)
+2. Impact on outdoor activities
+3. Specific recommendations for:
+   - Running/Jogging
+   - Cycling
+   - Walking
+   - Outdoor strength training
+
+Be concise and practical. Focus on safety first, then comfort.
+
+Respond in JSON format:
+{
+  "severity": "none|low|moderate|high",
+  "summary": "Brief overall assessment",
+  "outdoor_recommendation": "go|caution|avoid",
+  "activity_advice": {
+    "running": "advice",
+    "cycling": "advice",
+    "walking": "advice",
+    "outdoor_training": "advice"
+  },
+  "tips": ["tip1", "tip2"]
+}
+
