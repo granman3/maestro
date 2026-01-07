@@ -25,7 +25,6 @@ class OAuthService(Enum):
     """Supported OAuth services."""
     GOOGLE_CALENDAR = "google_calendar"
     STRAVA = "strava"
-    FACEBOOK = "facebook"
 
 
 @dataclass
@@ -70,7 +69,7 @@ class OAuthManager:
     Features:
     - Encrypted token storage
     - Automatic token refresh
-    - Support for Google Calendar, Strava, Facebook
+    - Support for Google Calendar, Strava
     - Thread-safe token access
     """
     
@@ -79,7 +78,6 @@ class OAuthManager:
     GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
     STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token"
     STRAVA_REVOKE_URL = "https://www.strava.com/oauth/deauthorize"
-    FACEBOOK_TOKEN_URL = "https://graph.facebook.com/v18.0/oauth/access_token"
     
     def __init__(self, config: Config):
         """
@@ -225,7 +223,7 @@ class OAuthManager:
         Raises:
             RuntimeError: If tokens not available or refresh fails
         """
-        with self._lock:
+        async with self._lock:
             tokens = self._tokens_cache.get(service.value)
         
         if tokens is None:
@@ -247,13 +245,6 @@ class OAuthManager:
                     "  2. Run: python scripts/setup_oauth_google.py\n"
                     "  3. Follow the prompts to authorize the application\n"
                     "Get your Google credentials at: https://console.cloud.google.com/apis/credentials"
-                )
-            elif service == OAuthService.FACEBOOK:
-                error_msg += (
-                    "  1. Make sure FACEBOOK_APP_ID and FACEBOOK_APP_SECRET are set in your .env file\n"
-                    "  2. Run: python scripts/setup_oauth_facebook.py\n"
-                    "  3. Follow the prompts to authorize the application\n"
-                    "Get your Facebook credentials at: https://developers.facebook.com/apps/"
                 )
             else:
                 error_msg += f"Run the appropriate OAuth setup script for {service_name}"
@@ -288,8 +279,6 @@ class OAuthManager:
             new_tokens = await self._refresh_google_token(tokens)
         elif service == OAuthService.STRAVA:
             new_tokens = await self._refresh_strava_token(tokens)
-        elif service == OAuthService.FACEBOOK:
-            new_tokens = await self._refresh_facebook_token(tokens)
         else:
             raise RuntimeError(f"Unknown service: {service}")
         
@@ -344,30 +333,6 @@ class OAuthManager:
                     access_token=data["access_token"],
                     refresh_token=data.get("refresh_token", tokens.refresh_token),
                     expires_at=data.get("expires_at"),
-                    scope=tokens.scope,
-                )
-    
-    async def _refresh_facebook_token(self, tokens: OAuthTokens) -> OAuthTokens:
-        """Refresh Facebook OAuth token (exchange for long-lived token)."""
-        params = {
-            "grant_type": "fb_exchange_token",
-            "client_id": self.config.facebook_app_id,
-            "client_secret": self.config.facebook_app_secret,
-            "fb_exchange_token": tokens.access_token,
-        }
-        
-        async with aiohttp.ClientSession() as session:
-            async with session.get(self.FACEBOOK_TOKEN_URL, params=params) as response:
-                if response.status != 200:
-                    error = await response.text()
-                    raise RuntimeError(f"Facebook token refresh failed: {error}")
-                
-                data = await response.json()
-                
-                return OAuthTokens(
-                    access_token=data["access_token"],
-                    refresh_token=None,  # Facebook uses long-lived tokens instead
-                    expires_at=int(time.time()) + data.get("expires_in", 5184000),  # ~60 days
                     scope=tokens.scope,
                 )
     
@@ -428,10 +393,6 @@ class OAuthManager:
                     ) as response:
                         success = response.status == 200
                         
-            elif service == OAuthService.FACEBOOK:
-                # Facebook doesn't have a standard revoke endpoint
-                success = True
-                
         except Exception as e:
             logger.error(f"Token revocation failed for {service.value}: {e}")
         

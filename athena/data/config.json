@@ -54,7 +54,7 @@
     },
     "spiritual": {
       "enabled": true,
-      "timeout": 30,
+      "timeout": 90,
       "retry_count": 3,
       "retry_delay": 1.0
     },

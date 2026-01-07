@@ -7,8 +7,6 @@ from typing import Any, Optional
 from .base_agent import BaseAgent
 from ..models.agent_output import AgentOutput
 from ..services.scraper_service import ScraperService, ScrapedEvent
-from ..services.facebook_service import FacebookService, FacebookEvent
-from ..services.oauth_manager import OAuthManager
 from ..services.llm_service import LLMService
 from ..utils.config import Config
 
@@ -42,14 +40,15 @@ class RelevantEvent:
 
 class EventScoutAgent(BaseAgent):
     """
-    Event Scout Agent - Discovers relevant tech/networking events.
+    Event Scout Agent - Discovers relevant and interesting tech/networking events.
     
     Features:
-    - Multi-source event discovery (Meetup, Luma, Silicon Slopes, Facebook)
+    - Multi-source event discovery (Meetup, Luma, LinkedIn Events, Silicon Slopes, Utah Geek Events)
     - Keyword filtering (Rust, Network+, Startups)
-    - Location filtering (Lehi or Online)
-    - LLM-based relevance analysis
+    - Location filtering (Utah area or Online)
+    - LLM-based relevance and interest analysis (combined scoring)
     - Cross-source deduplication
+    - Returns top 5 most relevant and interesting events
     """
     
     name = "event_scout"
@@ -58,9 +57,7 @@ class EventScoutAgent(BaseAgent):
         self,
         config: Config,
         llm_service: Optional[LLMService] = None,
-        oauth_manager: Optional[OAuthManager] = None,
         scraper_service: Optional[ScraperService] = None,
-        facebook_service: Optional[FacebookService] = None,
     ):
         """
         Initialize Event Scout Agent.
@@ -68,18 +65,10 @@ class EventScoutAgent(BaseAgent):
         Args:
             config: Application configuration
             llm_service: LLM service for relevance analysis
-            oauth_manager: OAuth manager (created if not provided)
             scraper_service: Scraper service (created if not provided)
-            facebook_service: Facebook service (created if not provided)
         """
         super().__init__(config, llm_service)
-        
-        if oauth_manager is None:
-            oauth_manager = OAuthManager(config)
-        
-        self.oauth_manager = oauth_manager
         self.scraper_service = scraper_service or ScraperService(config)
-        self.facebook_service = facebook_service or FacebookService(config, oauth_manager)
         
         # Keywords from config
         self.keywords = config.event_keywords
@@ -121,14 +110,43 @@ class EventScoutAgent(BaseAgent):
                 errors.append(f"Luma: {e}")
                 self.logger.error(f"Luma scrape failed: {e}")
             
-            # Get Facebook events (if available)
-            if await self.facebook_service.is_available():
-                try:
-                    fb_events = await self._get_facebook_events()
-                    all_events.extend(fb_events)
-                except Exception as e:
-                    errors.append(f"Facebook: {e}")
-                    self.logger.error(f"Facebook events failed: {e}")
+            # Scrape Meetup events
+            try:
+                meetup_events = await self.scraper_service.scrape_meetup_events(
+                    location=self.location,
+                    keywords=self.keywords,
+                )
+                all_events.extend([
+                    self._convert_scraped_event(e) for e in meetup_events
+                ])
+            except Exception as e:
+                errors.append(f"Meetup: {e}")
+                self.logger.error(f"Meetup scrape failed: {e}")
+            
+            # Scrape LinkedIn Events
+            try:
+                linkedin_events = await self.scraper_service.scrape_linkedin_events(
+                    location=self.location,
+                    keywords=self.keywords,
+                )
+                all_events.extend([
+                    self._convert_scraped_event(e) for e in linkedin_events
+                ])
+            except Exception as e:
+                errors.append(f"LinkedIn: {e}")
+                self.logger.error(f"LinkedIn Events scrape failed: {e}")
+            
+            # Scrape Utah Geek Events
+            try:
+                utah_geek_events = await self.scraper_service.scrape_utah_geek_events(
+                    keywords=self.keywords,
+                )
+                all_events.extend([
+                    self._convert_scraped_event(e) for e in utah_geek_events
+                ])
+            except Exception as e:
+                errors.append(f"Utah Geek Events: {e}")
+                self.logger.error(f"Utah Geek Events scrape failed: {e}")
             
             # Deduplicate events
             all_events = self._deduplicate_events(all_events)
@@ -140,9 +158,9 @@ class EventScoutAgent(BaseAgent):
             if self.llm_service and filtered_events:
                 filtered_events = await self._score_relevance(filtered_events)
             
-            # Sort by relevance and take top 2
+            # Sort by relevance and take top 5
             filtered_events.sort(key=lambda e: e.relevance_score, reverse=True)
-            top_events = filtered_events[:2]
+            top_events = filtered_events[:5]
             
             # Build output
             data = {
@@ -185,34 +203,6 @@ class EventScoutAgent(BaseAgent):
             is_online=event.is_online,
         )
     
-    async def _get_facebook_events(self) -> list[RelevantEvent]:
-        """Get events from Facebook."""
-        events = []
-        
-        # Search for tech events
-        for keyword in self.keywords[:3]:  # Limit API calls
-            try:
-                fb_events = await self.facebook_service.search_events(
-                    query=keyword,
-                    location=self.location,
-                )
-                
-                for fb_event in fb_events:
-                    events.append(RelevantEvent(
-                        title=fb_event.name,
-                        date=fb_event.start_time,
-                        location=fb_event.location or fb_event.place_name,
-                        description=fb_event.description,
-                        url=f"https://facebook.com/events/{fb_event.id}",
-                        source="facebook",
-                        is_online=fb_event.is_online,
-                    ))
-                    
-            except Exception as e:
-                self.logger.error(f"Facebook event search failed for '{keyword}': {e}")
-        
-        return events
-    
     def _deduplicate_events(self, events: list[RelevantEvent]) -> list[RelevantEvent]:
         """Remove duplicate events across sources."""
         seen = {}
@@ -237,22 +227,47 @@ class EventScoutAgent(BaseAgent):
         return unique
     
     def _filter_by_location(self, events: list[RelevantEvent]) -> list[RelevantEvent]:
-        """Filter events by location (Lehi area or Online)."""
+        """Filter events by location (Utah area or Online)."""
         filtered = []
         location_lower = self.location.lower()
         
-        # Utah locations to accept
-        utah_locations = ["lehi", "utah", "salt lake", "provo", "draper", "orem", "sandy"]
+        # Expanded Utah locations to accept
+        utah_locations = [
+            "lehi", "utah", "salt lake", "provo", "draper", "orem", "sandy",
+            "american fork", "lindon", "pleasant grove", "alpine", "highland",
+            "spanish fork", "springville", "mapleton", "saratoga springs",
+            "eagle mountain", "cedar hills", "bluffdale", "riverton", "herriman",
+            "south jordan", "west jordan", "midvale", "murray", "taylorsville",
+            "west valley", "kearns", "magna", "bountiful", "layton", "ogden",
+            "logan", "st. george", "park city", "heber", "utah county",
+            "salt lake county", "utah valley", "wasatch front"
+        ]
+        
+        # Online event keywords
+        online_keywords = ["online", "virtual", "zoom", "webinar", "remote", "livestream", "streaming"]
         
         for event in events:
+            # Check if online event
+            event_title = (event.title or "").lower()
+            event_location = (event.location or "").lower()
+            event_description = (event.description or "").lower()
+            
+            is_online_event = (
+                event.is_online or
+                any(kw in event_title for kw in online_keywords) or
+                any(kw in event_location for kw in online_keywords) or
+                any(kw in event_description for kw in online_keywords)
+            )
+            
             # Always include online events
-            if event.is_online:
+            if is_online_event:
+                # Update is_online flag if we detected it
+                if not event.is_online:
+                    event.is_online = True
                 filtered.append(event)
                 continue
             
             # Check location
-            event_location = (event.location or "").lower()
-            
             # Check if location matches Utah area
             if any(loc in event_location for loc in utah_locations):
                 filtered.append(event)
@@ -268,71 +283,98 @@ class EventScoutAgent(BaseAgent):
         self,
         events: list[RelevantEvent]
     ) -> list[RelevantEvent]:
-        """Use LLM to score event relevance."""
+        """Use LLM to score event relevance and interest."""
         if not events:
             return events
         
+        # Limit to top 30 events for LLM processing
+        events_to_score = events[:30]
+        
         # Build event list for LLM
         events_text = ""
-        for i, event in enumerate(events[:10]):  # Limit to 10
+        for i, event in enumerate(events_to_score):
             events_text += f"\n{i+1}. {event.title}"
             if event.description:
                 events_text += f"\n   Description: {event.description[:200]}..."
             if event.location:
                 events_text += f"\n   Location: {event.location}"
             events_text += f"\n   Online: {'Yes' if event.is_online else 'No'}"
+            events_text += f"\n   Source: {event.source}"
         
         try:
-            prompt = f"""Rate the relevance of these events for a software engineer interested in:
+            prompt = f"""Rate these events for a software engineer interested in:
 - Keywords: {', '.join(self.keywords)}
 - Location: {self.location} or Online
+
+For each event, provide TWO scores (0-10 each):
+1. RELEVANCE: How well does it match keywords, location, and professional interests?
+2. INTERESTING: How novel, engaging, unique, or valuable is this event? Consider networking potential, learning opportunities, format, and uniqueness.
 
 Events:
 {events_text}
 
-Rate each event's relevance from 0-10 and explain briefly why.
-
 Return JSON:
 {{
   "ratings": [
-    {{"index": 1, "score": <0-10>, "reason": "brief reason"}},
+    {{
+      "index": 1,
+      "relevance_score": <0-10>,
+      "interesting_score": <0-10>,
+      "reason": "brief explanation combining both factors"
+    }},
     ...
   ]
 }}"""
 
             result = await self.llm_service.complete_json(
                 prompt=prompt,
-                system_prompt="You are helping a software engineer find relevant tech and networking events.",
-                max_tokens=500,
+                system_prompt="You are helping a software engineer find both relevant AND interesting tech and networking events. Balance keyword matching with novelty and engagement.",
+                max_tokens=800,
             )
             
-            # Apply scores
+            # Apply scores with combined weighting
             ratings = result.get("ratings", [])
             for rating in ratings:
                 idx = rating.get("index", 0) - 1  # Convert to 0-based
-                if 0 <= idx < len(events):
-                    events[idx].relevance_score = float(rating.get("score", 0))
-                    events[idx].relevance_reason = rating.get("reason", "")
+                if 0 <= idx < len(events_to_score):
+                    relevance = float(rating.get("relevance_score", 0))
+                    interesting = float(rating.get("interesting_score", 0))
+                    
+                    # Combined score: 60% relevance + 40% interesting
+                    combined_score = (relevance * 0.6) + (interesting * 0.4)
+                    
+                    events_to_score[idx].relevance_score = combined_score
+                    events_to_score[idx].relevance_reason = rating.get("reason", "")
             
         except Exception as e:
             self.logger.error(f"Relevance scoring failed: {e}")
             # Apply basic keyword scoring as fallback
-            for event in events:
-                score = 5.0  # Base score
+            for event in events_to_score:
+                relevance_score = 5.0  # Base relevance
+                interesting_score = 5.0  # Base interesting
+                
                 title_lower = event.title.lower()
                 desc_lower = (event.description or "").lower()
                 
+                # Relevance scoring
                 for keyword in self.keywords:
                     kw_lower = keyword.lower()
                     if kw_lower in title_lower:
-                        score += 2.0
+                        relevance_score += 2.0
                     elif kw_lower in desc_lower:
-                        score += 1.0
+                        relevance_score += 1.0
                 
+                # Interesting scoring (heuristics)
+                if any(word in title_lower for word in ["workshop", "hackathon", "networking", "conference", "summit"]):
+                    interesting_score += 1.5
                 if event.is_online:
-                    score += 0.5
+                    relevance_score += 0.5
+                    interesting_score += 0.5  # Online events can be more accessible
                 
-                event.relevance_score = min(10.0, score)
+                # Combined score
+                combined_score = (relevance_score * 0.6) + (interesting_score * 0.4)
+                event.relevance_score = min(10.0, combined_score)
+                event.relevance_reason = f"Relevance: {relevance_score:.1f}, Interesting: {interesting_score:.1f}"
         
         return events
     

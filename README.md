@@ -64,7 +64,6 @@ athena/
 │   │   ├── weather_service.py     # OpenWeatherMap API client
 │   │   ├── calendar_service.py    # Google Calendar API client
 │   │   ├── strava_service.py      # Strava API client
-│   │   ├── facebook_service.py     # Facebook Graph API client
 │   │   ├── news_service.py        # World events/news RSS feed client
 │   │   ├── email_service.py       # Email sending service
 │   │   └── scraper_service.py     # Web scraping for events
@@ -95,7 +94,6 @@ athena/
     ├── setup_task_scheduler.ps1   # Task Scheduler setup (Windows)
     ├── setup_oauth_google.py      # Google Calendar OAuth setup script
     ├── setup_oauth_strava.py     # Strava OAuth setup script
-    └── setup_oauth_facebook.py    # Facebook OAuth setup script
 ```
 
 ## Core Components
@@ -123,7 +121,7 @@ All agents inherit from `BaseAgent` which provides:
 1. Load Daily State (if exists)
 2. Execute Weather Agent → get weather data
 3. Execute Calendar Agent → get schedule and free blocks
-4. Execute Social Radar → get birthday reminders
+4. Execute Social Radar → get social event reminders
 5. Execute Fitness Agent (with weather data) → get workout plan
 6. Execute WGU Agent (with free blocks) → get study plan
 7. Execute Event Scout → get event recommendations
@@ -148,12 +146,8 @@ All agents inherit from `BaseAgent` which provides:
 
 #### Social Radar Agent
 
-- **Data Sources**: 
-  - Google Calendar (filtered for "Birthday" events)
-  - Facebook Graph API (friends' birthdays)
-- **Output**: Birthdays within 3-day lookahead
-- **Detection**: LLM analyzes event titles/descriptions and Facebook friend data
-- **Deduplication**: Combines and deduplicates birthdays from both sources
+- **Status**: Placeholder for future social tracking features
+- **Output**: Empty data (birthday tracking removed)
 
 #### Fitness Agent
 - API: Strava API
@@ -174,7 +168,6 @@ All agents inherit from `BaseAgent` which provides:
   - Meetup (API)
   - Luma (web scraping)
   - Silicon Slopes (web scraping)
-  - Facebook Events (Graph API)
 - **Filters**: Tech/networking events in Lehi or Online
 - **Keywords**: "Rust", "Network+", "Startups"
 - **Output**: Top 1-2 relevant events (deduplicated across sources)
@@ -258,7 +251,6 @@ All agents inherit from `BaseAgent` which provides:
 - API keys (stored in .env, referenced in config)
 - Calendar IDs
 - Exam dates
-- Facebook page/group IDs for events (optional)
 - Preferences
 - LLM model configuration
 - Agent-specific timeouts and retry counts
@@ -273,8 +265,6 @@ All agents inherit from `BaseAgent` which provides:
 - GOOGLE_CALENDAR_CLIENT_SECRET (OAuth2)
 - STRAVA_CLIENT_ID (OAuth2)
 - STRAVA_CLIENT_SECRET (OAuth2)
-- FACEBOOK_APP_ID (OAuth2)
-- FACEBOOK_APP_SECRET (OAuth2)
 - OAUTH_ENCRYPTION_KEY (Key for encrypting tokens.json)
 - EMAIL_SMTP_HOST
 - EMAIL_SMTP_PORT
@@ -286,11 +276,9 @@ All agents inherit from `BaseAgent` which provides:
 - **Initial Setup**: Run OAuth setup scripts once for each service:
   - `python scripts/setup_oauth_google.py` (Google Calendar)
   - `python scripts/setup_oauth_strava.py` (Strava)
-  - `python scripts/setup_oauth_facebook.py` (Facebook - optional)
 - **Token Storage**: All tokens stored in encrypted `data/tokens.json` (not in .env)
 - **Auto-Refresh**: OAuthManager automatically refreshes tokens before expiration
 - **No Manual Management**: Services request tokens from OAuthManager, which handles all OAuth logic
-- **Facebook Requirements**: Requires Facebook App with appropriate permissions (subject to Facebook review)
 
 ### 6. Service Layer
 
@@ -298,16 +286,13 @@ All external API interactions abstracted into service classes:
 
 - `OAuthManager`: Centralized OAuth token management for all services
   - Handles token storage, refresh, and expiration
-  - Provides unified interface for Google Calendar, Strava, and Facebook
+  - Provides unified interface for Google Calendar and Strava
   - Automatic token refresh before expiration
   - Secure token storage in encrypted JSON file
 - `LLMService`: DeepSeek API wrapper with async support (same model for all agents, configurable in config.json)
 - `WeatherService`: OpenWeatherMap client with retry logic
 - `CalendarService`: Google Calendar API client (uses OAuthManager for tokens)
 - `StravaService`: Strava API client (uses OAuthManager for tokens)
-- `FacebookService`: Facebook Graph API client (uses OAuthManager for tokens)
-  - Fetches friends' birthdays for Social Radar Agent
-  - Fetches events from pages/groups for Event Scout Agent
 - `NewsService`: World events and news RSS feed client
   - Fetches current news from Drudge Report RSS feed
   - Parses RSS feed using `feedparser` library
@@ -328,7 +313,7 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 
 - **Token Storage**: Encrypted JSON file (`data/tokens.json`) stores all OAuth tokens
 - **Automatic Refresh**: Proactively refreshes tokens before expiration (checks expiry time)
-- **Service Abstraction**: Unified interface for Google Calendar, Strava, and Facebook
+- **Service Abstraction**: Unified interface for Google Calendar and Strava
 - **Error Handling**: Handles expired tokens, revoked access, and network errors
 - **Thread-Safe**: Safe for concurrent access from multiple agents
 
@@ -350,12 +335,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
     "token_type": "Bearer",
     "scope": "activity:read_all"
   },
-  "facebook": {
-    "access_token": "encrypted_token",
-    "expires_at": 1234567890,
-    "token_type": "Bearer",
-    "scope": "user_birthday,friends_birthday,pages_read_engagement,groups_access_member_info"
-  }
 }
 ```
 
@@ -377,14 +356,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
   - Opens browser for user authorization
   - Captures callback and stores tokens
   - One-time setup process
-- `setup_oauth_facebook.py`: Interactive script for Facebook OAuth
-  - Opens browser for user authorization
-  - Requests permissions:
-    - `user_birthday` and `friends_birthday` (for Social Radar)
-    - `pages_read_engagement` and `groups_access_member_info` (for Event Scout)
-  - Captures callback and stores tokens
-  - One-time setup process
-  - Note: Some permissions may require Facebook App review
 
 **Security:**
 
@@ -462,7 +433,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 - `aiohttp`: Async HTTP client
 - `deepseek` or `requests`/`aiohttp`: DeepSeek API client
 - `google-api-python-client`: Google Calendar API
-- `facebook-sdk` or `requests`: Facebook Graph API client
 - `python-dotenv`: Environment variable management
 - `jinja2`: HTML email templating
 - `beautifulsoup4`: Web scraping
@@ -499,12 +469,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 
 - **Google Calendar**: OAuth2 flow (one-time setup, refresh token stored)
 - **Strava**: OAuth2 flow (user authorization, refresh token management)
-- **Facebook**: OAuth2 flow (user authorization, long-lived tokens)
-  - Requires Facebook App with multiple permissions:
-    - `user_birthday` and `friends_birthday` (for Social Radar Agent)
-    - `pages_read_engagement` and `groups_access_member_info` (for Event Scout Agent)
-  - Some permissions may require Facebook App review
-  - Tokens can be extended to 60-day long-lived tokens
 - **Credentials Storage**: OAuth tokens stored securely in config with refresh logic
 
 ### Agent Failure Handling
@@ -522,9 +486,8 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 
 ### Social Radar Agent
 
-- **Birthday Detection**: LLM analyzes event titles and descriptions to identify birthdays
-- **Lookahead**: 3-day window for birthday reminders
-- **Output**: Isolated list of upcoming birthdays with gift/message suggestions
+- **Status**: Placeholder for future social tracking features
+- **Output**: Empty data (birthday tracking removed as data is not available)
 
 ### Fitness Agent Specifications
 
@@ -544,21 +507,19 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 ### Event Scout Agent
 
 - **Data Sources**: 
-  - **Meetup**: Official API (most reliable)
-  - **Luma**: Web scraping (BeautifulSoup)
-  - **Silicon Slopes**: Web scraping (BeautifulSoup)
-  - **Facebook Events**: Graph API (`/pages/{page-id}/events` or `/groups/{group-id}/events`)
-- **Scraping Method**: Hybrid approach (API where available, web scraping otherwise)
-- **Relevance Filtering**: LLM analyzes event descriptions for relevance across all sources
+  - **Meetup**: Web scraping from search results
+  - **LinkedIn Events**: Web scraping from events search
+  - **Luma**: Web scraping from discover/search pages (including Utah-specific: https://lu.ma/discover/utah)
+  - **Silicon Slopes**: Web scraping from https://www.siliconslopes.com/events
+  - **Utah Geek Events**: Web scraping from https://www.utahgeekevents.com/events
+- **Scraping Method**: Web scraping approach for all sources
+- **Relevance & Interest Filtering**: LLM analyzes events for both relevance (keyword match, location fit) and interest (novelty, uniqueness, networking potential)
+- **Scoring**: Combined score = (relevance × 0.6) + (interesting × 0.4)
 - **Keywords**: Pre-filter for "Rust", "Network+", "Startups" then LLM analysis
-- **Location Filter**: Lehi or Online events only
+- **Location Filter**: Utah area (Lehi, Salt Lake, Provo, Orem, Draper, Sandy, etc.) or Online events
+- **Online Detection**: Detects online events via keywords (virtual, zoom, webinar, remote, livestream)
 - **Deduplication**: Combines events from all sources and deduplicates by title/date/location
-- **Output**: Top 1-2 most relevant events for the week
-- **Facebook Integration**:
-  - Fetches events from configured Facebook pages/groups
-  - Can search public events by location (Lehi)
-  - Requires `pages_read_engagement` or `groups_access_member_info` permissions
-  - Falls back to other sources if Facebook unavailable
+- **Output**: Top 5 most relevant and interesting events for the week
 
 ### Ghostwriter Agent
 

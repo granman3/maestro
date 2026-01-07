@@ -41,10 +41,6 @@ GOOGLE_CALENDAR_CLIENT_SECRET=your_google_client_secret_here
 STRAVA_CLIENT_ID=your_strava_client_id_here
 STRAVA_CLIENT_SECRET=your_strava_client_secret_here
 
-# Facebook OAuth2 Credentials (Optional)
-# Create app at: https://developers.facebook.com/apps/
-FACEBOOK_APP_ID=your_facebook_app_id_here
-FACEBOOK_APP_SECRET=your_facebook_app_secret_here
 ```
 
 ### Email Configuration (Optional)
@@ -80,7 +76,6 @@ If you see "No tokens available" errors:
    ```bash
    python scripts/setup_oauth_google.py    # For Google Calendar
    python scripts/setup_oauth_strava.py     # For Strava
-   python scripts/setup_oauth_facebook.py   # For Facebook (optional)
    ```
 
 2. **Check OAuth credentials**: Make sure `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`, etc. are set in your `.env` file

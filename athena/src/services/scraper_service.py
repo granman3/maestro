@@ -128,14 +128,21 @@ class ScraperService:
     Web scraping utilities.
     
     Features:
-    - Luma event scraping
+    - Meetup event scraping
+    - LinkedIn Events scraping
+    - Luma event scraping (including Utah-specific discover page)
     - Silicon Slopes event scraping
+    - Utah Geek Events scraping
     - LDS.org Come, Follow Me scraping
     """
     
     # URLs
     LUMA_BASE_URL = "https://lu.ma"
+    LUMA_UTAH_URL = "https://lu.ma/discover/utah"
     SILICON_SLOPES_URL = "https://www.siliconslopes.com/events"
+    UTAH_GEEK_EVENTS_URL = "https://www.utahgeekevents.com"
+    MEETUP_BASE_URL = "https://www.meetup.com"
+    LINKEDIN_EVENTS_BASE_URL = "https://www.linkedin.com/events"
     LDS_CFM_URL = "https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng"
     
     def __init__(self, config: Config):
@@ -181,13 +188,129 @@ class ScraperService:
         """
         events = []
         
-        # Luma doesn't have a public events page, so we'd need specific event URLs
-        # For now, return empty - in production, you'd configure specific Luma calendar URLs
+        # Try Luma discover/search pages, prioritizing Utah-specific URL
+        search_urls = [
+            self.LUMA_UTAH_URL,  # Utah-specific discover page
+            f"{self.LUMA_BASE_URL}/discover",
+            f"{self.LUMA_BASE_URL}/discover/events",
+        ]
         
-        # Example implementation if we had specific Luma URLs to scrape:
-        # html = await self._fetch_html(f"{self.LUMA_BASE_URL}/discover")
-        # if html:
-        #     events = self._parse_luma_events(html)
+        # If keywords provided, try searching
+        if keywords:
+            query = "+".join(keywords[:2])
+            search_urls.append(f"{self.LUMA_BASE_URL}/discover?q={query}")
+        
+        for url in search_urls:
+            try:
+                html = await self._fetch_html(url)
+                if html:
+                    parsed_events = self._parse_luma_events(html)
+                    events.extend(parsed_events)
+                    await asyncio.sleep(1)  # Rate limiting
+                    if parsed_events:  # If we got results, don't try other URLs
+                        break
+            except Exception as e:
+                logger.debug(f"Error fetching Luma URL {url}: {e}")
+                continue
+        
+        # Filter by keywords if provided
+        if keywords and events:
+            keywords_lower = [k.lower() for k in keywords]
+            events = [
+                e for e in events
+                if any(
+                    kw in e.title.lower() or kw in (e.description or "").lower()
+                    for kw in keywords_lower
+                )
+            ]
+        
+        return events
+    
+    def _parse_luma_events(self, html: str) -> list[ScrapedEvent]:
+        """Parse Luma events from HTML."""
+        events = []
+        soup = BeautifulSoup(html, "lxml")
+        
+        # Luma event selectors - try multiple patterns
+        event_selectors = [
+            soup.find_all("div", class_=re.compile(r"event|card|listing", re.I)),
+            soup.find_all("a", href=re.compile(r"/events/|/e/", re.I)),
+        ]
+        
+        seen_urls = set()
+        
+        for selector_results in event_selectors:
+            for element in selector_results[:15]:  # Limit to 15 events
+                try:
+                    # Find container
+                    if element.name == "a":
+                        container = element.find_parent(["div", "article"])
+                        if not container:
+                            container = element
+                    else:
+                        container = element
+                    
+                    # Extract title
+                    title_elem = container.find(["h2", "h3", "h4", "a", "span"])
+                    if not title_elem:
+                        continue
+                    
+                    title = title_elem.get_text(strip=True)
+                    if not title or len(title) < 5:
+                        continue
+                    
+                    # Extract URL
+                    url = None
+                    link_elem = container.find("a", href=True)
+                    if link_elem:
+                        href = link_elem["href"]
+                        if href.startswith("http"):
+                            url = href
+                        elif href.startswith("/"):
+                            url = f"{self.LUMA_BASE_URL}{href}"
+                    
+                    # Skip duplicates
+                    if url and url in seen_urls:
+                        continue
+                    if url:
+                        seen_urls.add(url)
+                    
+                    # Extract date
+                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
+                    event_date = None
+                    if date_elem:
+                        date_text = date_elem.get_text(strip=True)
+                        event_date = self._parse_date_text(date_text)
+                    
+                    # Extract location
+                    location_elem = container.find(class_=re.compile(r"location|venue|place", re.I))
+                    location = location_elem.get_text(strip=True) if location_elem else None
+                    
+                    # Extract description
+                    desc_elem = container.find(class_=re.compile(r"description|summary", re.I))
+                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
+                    
+                    # Check if online
+                    is_online = bool(
+                        "online" in title.lower() or
+                        "virtual" in title.lower() or
+                        (location and "online" in location.lower()) or
+                        (description and ("zoom" in description.lower() or "webinar" in description.lower()))
+                    )
+                    
+                    events.append(ScrapedEvent(
+                        title=title,
+                        date=event_date,
+                        location=location,
+                        description=description,
+                        url=url,
+                        source="luma",
+                        is_online=is_online,
+                    ))
+                    
+                except Exception as e:
+                    logger.debug(f"Error parsing Luma event element: {e}")
+                    continue
         
         return events
     
@@ -634,9 +757,6 @@ class ScraperService:
         """
         Scrape events from Meetup.
         
-        Note: Meetup now requires API access for reliable data.
-        This is a fallback scraper for public event pages.
-        
         Args:
             location: Location to search
             keywords: Filter by keywords
@@ -646,9 +766,264 @@ class ScraperService:
         """
         events = []
         
-        # Meetup requires API for reliable access
-        # This would need Meetup API credentials in production
-        # For now, return empty list
+        if not keywords:
+            keywords = ["tech", "software", "networking"]
+        
+        # Build search query from keywords
+        query = "+".join(keywords[:3])  # Limit to 3 keywords
+        location_encoded = location.replace(" ", "+")
+        
+        # Try multiple search approaches
+        search_urls = [
+            f"{self.MEETUP_BASE_URL}/find/?keywords={query}&location={location_encoded}",
+            f"{self.MEETUP_BASE_URL}/find/?location={location_encoded}",
+        ]
+        
+        for url in search_urls:
+            try:
+                html = await self._fetch_html(url)
+                if html:
+                    parsed_events = self._parse_meetup_events(html)
+                    events.extend(parsed_events)
+                    # Add delay to avoid rate limiting
+                    await asyncio.sleep(1)
+                    break  # If we got results, don't try other URLs
+            except Exception as e:
+                logger.error(f"Error fetching Meetup URL {url}: {e}")
+                continue
+        
+        # Filter by keywords if provided
+        if keywords and events:
+            keywords_lower = [k.lower() for k in keywords]
+            events = [
+                e for e in events
+                if any(
+                    kw in e.title.lower() or kw in (e.description or "").lower()
+                    for kw in keywords_lower
+                )
+            ]
+        
+        return events
+    
+    def _parse_meetup_events(self, html: str) -> list[ScrapedEvent]:
+        """Parse Meetup events from HTML."""
+        events = []
+        soup = BeautifulSoup(html, "lxml")
+        
+        # Meetup uses various class names for event cards
+        # Try multiple selectors to find event listings
+        event_selectors = [
+            soup.find_all("div", class_=re.compile(r"eventCard|event-card|eventItem", re.I)),
+            soup.find_all("a", href=re.compile(r"/events/", re.I)),
+            soup.find_all("div", {"data-testid": re.compile(r"event", re.I)}),
+        ]
+        
+        seen_urls = set()
+        
+        for selector_results in event_selectors:
+            for element in selector_results[:20]:  # Limit to 20 events per selector
+                try:
+                    # Find the parent container if this is a link
+                    if element.name == "a":
+                        container = element.find_parent(["div", "article", "li"])
+                        if not container:
+                            container = element
+                    else:
+                        container = element
+                    
+                    # Extract title
+                    title_elem = container.find(["h2", "h3", "h4", "a"])
+                    if not title_elem:
+                        continue
+                    
+                    title = title_elem.get_text(strip=True)
+                    if not title:
+                        continue
+                    
+                    # Extract URL
+                    url = None
+                    link_elem = container.find("a", href=True)
+                    if link_elem:
+                        href = link_elem["href"]
+                        if href.startswith("http"):
+                            url = href
+                        elif href.startswith("/"):
+                            url = f"{self.MEETUP_BASE_URL}{href}"
+                    
+                    # Skip if we've seen this URL
+                    if url and url in seen_urls:
+                        continue
+                    if url:
+                        seen_urls.add(url)
+                    
+                    # Extract date
+                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
+                    event_date = None
+                    if date_elem:
+                        date_text = date_elem.get_text(strip=True)
+                        event_date = self._parse_date_text(date_text)
+                    
+                    # Extract location
+                    location_elem = container.find(class_=re.compile(r"location|venue|where", re.I))
+                    location = location_elem.get_text(strip=True) if location_elem else None
+                    
+                    # Extract description
+                    desc_elem = container.find(class_=re.compile(r"description|summary|details", re.I))
+                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
+                    
+                    # Check if online
+                    is_online = bool(
+                        "online" in title.lower() or
+                        "virtual" in title.lower() or
+                        (location and "online" in location.lower()) or
+                        (description and ("zoom" in description.lower() or "webinar" in description.lower()))
+                    )
+                    
+                    events.append(ScrapedEvent(
+                        title=title,
+                        date=event_date,
+                        location=location,
+                        description=description,
+                        url=url,
+                        source="meetup",
+                        is_online=is_online,
+                    ))
+                    
+                except Exception as e:
+                    logger.debug(f"Error parsing Meetup event element: {e}")
+                    continue
+        
+        return events
+    
+    async def scrape_utah_geek_events(
+        self,
+        keywords: Optional[list[str]] = None,
+    ) -> list[ScrapedEvent]:
+        """
+        Scrape events from Utah Geek Events.
+        
+        Args:
+            keywords: Filter by keywords
+        
+        Returns:
+            List of ScrapedEvent objects
+        """
+        events = []
+        
+        # Utah Geek Events events page
+        events_url = f"{self.UTAH_GEEK_EVENTS_URL}/events"
+        
+        try:
+            html = await self._fetch_html(events_url)
+            if html:
+                events = self._parse_utah_geek_events(html)
+        except Exception as e:
+            logger.error(f"Error fetching Utah Geek Events: {e}")
+        
+        # Filter by keywords if provided
+        if keywords and events:
+            keywords_lower = [k.lower() for k in keywords]
+            events = [
+                e for e in events
+                if any(
+                    kw in e.title.lower() or kw in (e.description or "").lower()
+                    for kw in keywords_lower
+                )
+            ]
+        
+        return events
+    
+    def _parse_utah_geek_events(self, html: str) -> list[ScrapedEvent]:
+        """Parse Utah Geek Events from HTML."""
+        events = []
+        soup = BeautifulSoup(html, "lxml")
+        
+        # Utah Geek Events uses various structures - try multiple selectors
+        event_selectors = [
+            soup.find_all("div", class_=re.compile(r"event|card|listing|item", re.I)),
+            soup.find_all("article", class_=re.compile(r"event|card", re.I)),
+            soup.find_all("a", href=re.compile(r"/events/|event", re.I)),
+            soup.find_all("li", class_=re.compile(r"event|item", re.I)),
+        ]
+        
+        seen_urls = set()
+        
+        for selector_results in event_selectors:
+            for element in selector_results[:20]:  # Limit to 20 events
+                try:
+                    # Find container
+                    if element.name == "a":
+                        container = element.find_parent(["div", "article", "li"])
+                        if not container:
+                            container = element
+                    else:
+                        container = element
+                    
+                    # Extract title
+                    title_elem = container.find(["h2", "h3", "h4", "h5", "a", "span", "div"])
+                    if not title_elem:
+                        continue
+                    
+                    title = title_elem.get_text(strip=True)
+                    if not title or len(title) < 5:
+                        continue
+                    
+                    # Skip if it's a navigation item or header
+                    if any(skip in title.lower() for skip in ["home", "events", "login", "register", "donate"]):
+                        continue
+                    
+                    # Extract URL
+                    url = None
+                    link_elem = container.find("a", href=True)
+                    if link_elem:
+                        href = link_elem["href"]
+                        if href.startswith("http"):
+                            url = href
+                        elif href.startswith("/"):
+                            url = f"{self.UTAH_GEEK_EVENTS_URL}{href}"
+                    
+                    # Skip duplicates
+                    if url and url in seen_urls:
+                        continue
+                    if url:
+                        seen_urls.add(url)
+                    
+                    # Extract date
+                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
+                    event_date = None
+                    if date_elem:
+                        date_text = date_elem.get_text(strip=True)
+                        event_date = self._parse_date_text(date_text)
+                    
+                    # Extract location
+                    location_elem = container.find(class_=re.compile(r"location|venue|place", re.I))
+                    location = location_elem.get_text(strip=True) if location_elem else None
+                    
+                    # Extract description
+                    desc_elem = container.find(class_=re.compile(r"description|summary|details|excerpt", re.I))
+                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
+                    
+                    # Check if online
+                    is_online = bool(
+                        "online" in title.lower() or
+                        "virtual" in title.lower() or
+                        (location and "online" in location.lower()) or
+                        (description and ("zoom" in description.lower() or "webinar" in description.lower() or "virtual" in description.lower()))
+                    )
+                    
+                    events.append(ScrapedEvent(
+                        title=title,
+                        date=event_date,
+                        location=location,
+                        description=description,
+                        url=url,
+                        source="utah_geek_events",
+                        is_online=is_online,
+                    ))
+                    
+                except Exception as e:
+                    logger.debug(f"Error parsing Utah Geek Events element: {e}")
+                    continue
         
         return events
     
@@ -712,4 +1087,144 @@ class ScraperService:
         except Exception as e:
             logger.error(f"Error extracting full lesson content: {e}")
             return None
+    
+    async def scrape_linkedin_events(
+        self,
+        location: Optional[str] = None,
+        keywords: Optional[list[str]] = None,
+    ) -> list[ScrapedEvent]:
+        """
+        Scrape events from LinkedIn Events.
+        
+        Args:
+            location: Filter by location
+            keywords: Filter by keywords
+        
+        Returns:
+            List of ScrapedEvent objects
+        """
+        events = []
+        
+        if not keywords:
+            keywords = ["tech", "software", "networking"]
+        
+        # Build search query
+        query = "+".join(keywords[:3])
+        location_encoded = location.replace(" ", "+") if location else ""
+        
+        # LinkedIn Events search URL
+        search_url = f"{self.LINKEDIN_EVENTS_BASE_URL}/search/"
+        if query:
+            search_url += f"?keywords={query}"
+        if location_encoded:
+            search_url += f"&location={location_encoded}" if "?" in search_url else f"?location={location_encoded}"
+        
+        try:
+            html = await self._fetch_html(search_url)
+            if html:
+                events = self._parse_linkedin_events(html)
+        except Exception as e:
+            logger.error(f"Error fetching LinkedIn Events: {e}")
+        
+        # Filter by keywords if provided
+        if keywords and events:
+            keywords_lower = [k.lower() for k in keywords]
+            events = [
+                e for e in events
+                if any(
+                    kw in e.title.lower() or kw in (e.description or "").lower()
+                    for kw in keywords_lower
+                )
+            ]
+        
+        return events
+    
+    def _parse_linkedin_events(self, html: str) -> list[ScrapedEvent]:
+        """Parse LinkedIn Events from HTML."""
+        events = []
+        soup = BeautifulSoup(html, "lxml")
+        
+        # LinkedIn uses various class names - try multiple selectors
+        event_selectors = [
+            soup.find_all("div", class_=re.compile(r"event|card|result", re.I)),
+            soup.find_all("a", href=re.compile(r"/events/", re.I)),
+            soup.find_all("li", class_=re.compile(r"event|result", re.I)),
+        ]
+        
+        seen_urls = set()
+        
+        for selector_results in event_selectors:
+            for element in selector_results[:15]:  # Limit to 15 events
+                try:
+                    # Find container
+                    if element.name == "a":
+                        container = element.find_parent(["div", "li", "article"])
+                        if not container:
+                            container = element
+                    else:
+                        container = element
+                    
+                    # Extract title
+                    title_elem = container.find(["h3", "h4", "a", "span", "div"])
+                    if not title_elem:
+                        continue
+                    
+                    title = title_elem.get_text(strip=True)
+                    if not title or len(title) < 5:
+                        continue
+                    
+                    # Extract URL
+                    url = None
+                    link_elem = container.find("a", href=True)
+                    if link_elem:
+                        href = link_elem["href"]
+                        if href.startswith("http"):
+                            url = href
+                        elif href.startswith("/"):
+                            url = f"https://www.linkedin.com{href}"
+                    
+                    # Skip duplicates
+                    if url and url in seen_urls:
+                        continue
+                    if url:
+                        seen_urls.add(url)
+                    
+                    # Extract date
+                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
+                    event_date = None
+                    if date_elem:
+                        date_text = date_elem.get_text(strip=True)
+                        event_date = self._parse_date_text(date_text)
+                    
+                    # Extract location
+                    location_elem = container.find(class_=re.compile(r"location|venue|place", re.I))
+                    location = location_elem.get_text(strip=True) if location_elem else None
+                    
+                    # Extract description
+                    desc_elem = container.find(class_=re.compile(r"description|summary|details", re.I))
+                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
+                    
+                    # Check if online
+                    is_online = bool(
+                        "online" in title.lower() or
+                        "virtual" in title.lower() or
+                        (location and "online" in location.lower()) or
+                        (description and ("zoom" in description.lower() or "webinar" in description.lower() or "virtual" in description.lower()))
+                    )
+                    
+                    events.append(ScrapedEvent(
+                        title=title,
+                        date=event_date,
+                        location=location,
+                        description=description,
+                        url=url,
+                        source="linkedin",
+                        is_online=is_online,
+                    ))
+                    
+                except Exception as e:
+                    logger.debug(f"Error parsing LinkedIn event element: {e}")
+                    continue
+        
+        return events
 

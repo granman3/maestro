@@ -96,10 +96,11 @@ class CalendarService:
         credentials = Credentials(token=token)
         
         # Build service (this is synchronous, so we run in executor)
+        # Disable cache to avoid deprecation warning about oauth2client<4.0.0
         loop = asyncio.get_event_loop()
         service = await loop.run_in_executor(
             None,
-            lambda: build("calendar", "v3", credentials=credentials)
+            lambda: build("calendar", "v3", credentials=credentials, cache_discovery=False)
         )
         return service
     

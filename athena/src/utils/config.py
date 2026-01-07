@@ -62,8 +62,6 @@ class Config:
     google_client_secret: str = ""
     strava_client_id: str = ""
     strava_client_secret: str = ""
-    facebook_app_id: str = ""
-    facebook_app_secret: str = ""
     
     # Calendar settings
     calendar_ids: list[str] = field(default_factory=lambda: ["primary"])
@@ -123,8 +121,6 @@ class Config:
         config.google_client_secret = os.getenv("GOOGLE_CALENDAR_CLIENT_SECRET", "")
         config.strava_client_id = os.getenv("STRAVA_CLIENT_ID", "")
         config.strava_client_secret = os.getenv("STRAVA_CLIENT_SECRET", "")
-        config.facebook_app_id = os.getenv("FACEBOOK_APP_ID", "")
-        config.facebook_app_secret = os.getenv("FACEBOOK_APP_SECRET", "")
         
         # Email from environment
         config.email.smtp_host = os.getenv("EMAIL_SMTP_HOST", "")

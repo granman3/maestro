@@ -102,10 +102,10 @@ class SpiritualAgent(BaseAgent):
     
     async def execute(self, **kwargs: Any) -> AgentOutput:
         """
-        Execute spiritual agent to get this week's Come, Follow Me lesson.
+        Execute spiritual agent to get this week's Come, Follow Me lesson chunk.
         
         Returns:
-            AgentOutput with lesson and scripture
+            AgentOutput with lesson chunk and relevant scriptures
         """
         try:
             # Get current week
@@ -118,39 +118,33 @@ class SpiritualAgent(BaseAgent):
             if lesson is None or lesson.title == f"Come, Follow Me - Week {current_week}":
                 lesson = self._get_lesson_from_schedule(current_week)
             
-            # Get a related scripture verse
-            scripture = await self._get_scripture(lesson)
+            # Get or generate chunks for this week
+            chunks = await self._get_chunks_for_week(current_week, lesson)
             
-            # Get highlight paragraph from lesson content
-            highlight_paragraph = None
-            if lesson:
-                try:
-                    # Fetch full lesson content
-                    lesson_content = await self.scraper_service.get_lesson_full_content(lesson)
-                    
-                    if lesson_content:
-                        # Get previous day's paragraph
-                        previous_paragraph = self._get_previous_paragraph()
-                        
-                        # Use LLM to select interesting paragraph
-                        highlight_paragraph = await self._get_interesting_paragraph(
-                            lesson_content,
-                            previous_paragraph
-                        )
-                    else:
-                        self.logger.debug("Could not fetch full lesson content for highlight paragraph")
-                except Exception as e:
-                    self.logger.warning(f"Error getting highlight paragraph: {e}")
-                    # Continue without highlight paragraph - not critical
+            # Get day of week (0=Monday, 6=Sunday)
+            today = date.today()
+            day_of_week = today.weekday()
             
-            # Build output with scripture chapters
+            # Get chunk for today
+            chunk_data = self._get_chunk_for_day(current_week, day_of_week, chunks)
+            
+            # Get scriptures for this chunk
+            scriptures = await self._get_scriptures_for_chunk(chunk_data, lesson)
+            
+            # Build output with chunk data
             data = {
                 "week": current_week,
                 "lesson": lesson.to_dict() if lesson else None,
-                "scripture": scripture,
-                "scripture_chapters": lesson.scripture_reference if lesson else None,  # Explicit chapter reference
-                "summary": self._build_summary(lesson, scripture),
-                "highlight_paragraph": highlight_paragraph,  # Add highlight paragraph
+                "chunk_index": chunk_data.get("index", 0),
+                "chunk_text": chunk_data.get("text", ""),
+                "scriptures": scriptures,
+                "total_chunks": len(chunks),
+                "progress": f"Chunk {chunk_data.get('index', 0) + 1} of {len(chunks)}",
+                "scripture_chapters": lesson.scripture_reference if lesson else None,
+                "summary": self._build_summary(lesson, scriptures[0] if scriptures else {}),
+                # Keep backward compatibility
+                "highlight_paragraph": chunk_data.get("text", ""),
+                "scripture": scriptures[0] if scriptures else {},
             }
             
             return AgentOutput.success(
@@ -259,10 +253,503 @@ Return JSON:
         scripture: dict[str, Any]
     ) -> str:
         """Build a human-readable summary."""
+        scripture_ref = scripture.get('reference', lesson.scripture_reference) if scripture else lesson.scripture_reference
         return (
             f"This week (Week {lesson.week}): {lesson.title}. "
-            f"Scripture focus: {scripture.get('reference', lesson.scripture_reference)}"
+            f"Scripture focus: {scripture_ref}"
         )
+    
+    async def _get_chunks_for_week(
+        self,
+        week: int,
+        lesson: ComeFollowMeLesson
+    ) -> list[dict[str, Any]]:
+        """
+        Get chunks for the week, using cache if available.
+        
+        Args:
+            week: Week number
+            lesson: ComeFollowMeLesson object
+            
+        Returns:
+            List of chunk dictionaries
+        """
+        # Try to load cached chunks
+        cached_chunks = self._load_cached_chunks(week)
+        if cached_chunks:
+            self.logger.debug(f"Using cached chunks for week {week}")
+            return cached_chunks
+        
+        # Generate chunks if not cached
+        try:
+            # Fetch full lesson content
+            lesson_content = await self.scraper_service.get_lesson_full_content(lesson)
+            
+            if not lesson_content:
+                self.logger.warning("Could not fetch lesson content, using fallback")
+                # Fallback to simple chunk from lesson summary
+                return [{
+                    "index": 0,
+                    "text": lesson.summary or lesson.title,
+                    "scripture_reference": lesson.scripture_reference,
+                }]
+            
+            # Break lesson into chunks using LLM
+            chunks = await self._break_lesson_into_chunks(lesson_content, lesson)
+            
+            # Cache the chunks
+            self._save_cached_chunks(week, chunks)
+            
+            return chunks
+            
+        except Exception as e:
+            self.logger.error(f"Error generating chunks: {e}")
+            # Fallback to simple chunk
+            return [{
+                "index": 0,
+                "text": lesson.summary or lesson.title,
+                "scripture_reference": lesson.scripture_reference,
+            }]
+    
+    async def _break_lesson_into_chunks(
+        self,
+        lesson_content: str,
+        lesson: ComeFollowMeLesson
+    ) -> list[dict[str, Any]]:
+        """
+        Break lesson content into 5-7 meaningful chunks using LLM.
+        
+        Args:
+            lesson_content: Full lesson text content
+            lesson: ComeFollowMeLesson object for context
+            
+        Returns:
+            List of chunk dictionaries with text and suggested scripture references
+        """
+        if not self.llm_service:
+            self.logger.warning("LLM service not available, using simple paragraph splitting")
+            return self._simple_paragraph_split(lesson_content, lesson)
+        
+        try:
+            prompt = f"""Break the following Come, Follow Me lesson into 5-7 meaningful chunks.
+Each chunk should be 1-3 paragraphs that form a complete thought or concept.
+
+Lesson Title: {lesson.title}
+Scripture Reference: {lesson.scripture_reference}
+
+Lesson Content:
+{lesson_content}
+
+Instructions:
+1. Break the lesson into 5-7 chunks based on natural content divisions
+2. Each chunk should be 1-3 paragraphs that form a complete thought
+3. Ensure chunks are roughly equal in substance
+4. Each chunk should be meaningful and standalone
+
+Return JSON array:
+[
+  {{
+    "index": 0,
+    "text": "First chunk text (1-3 paragraphs)",
+    "scripture_reference": "Suggested scripture reference for this chunk (optional)"
+  }},
+  {{
+    "index": 1,
+    "text": "Second chunk text...",
+    "scripture_reference": "..."
+  }}
+]
+
+Return ONLY the JSON array, no other text."""
+
+            system_prompt = (
+                "You are a scripture study assistant. Your task is to break Come, Follow Me "
+                "lessons into digestible daily chunks. Each chunk should be meaningful and "
+                "complete on its own."
+            )
+            
+            result = await self.llm_service.complete_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                max_tokens=4000,
+                temperature=0.3,
+            )
+            
+            # Handle both list and dict with 'chunks' key
+            if isinstance(result, list):
+                chunks = result
+            elif isinstance(result, dict) and "chunks" in result:
+                chunks = result["chunks"]
+            else:
+                self.logger.warning("Unexpected LLM response format, using fallback")
+                return self._simple_paragraph_split(lesson_content, lesson)
+            
+            # Validate and clean chunks
+            validated_chunks = []
+            for i, chunk in enumerate(chunks):
+                if isinstance(chunk, dict) and "text" in chunk:
+                    validated_chunks.append({
+                        "index": chunk.get("index", i),
+                        "text": chunk["text"].strip(),
+                        "scripture_reference": chunk.get("scripture_reference", lesson.scripture_reference),
+                    })
+            
+            if not validated_chunks:
+                self.logger.warning("No valid chunks generated, using fallback")
+                return self._simple_paragraph_split(lesson_content, lesson)
+            
+            # Ensure we have at least 5 chunks, but not more than 7
+            if len(validated_chunks) < 5:
+                # Split larger chunks if needed
+                validated_chunks = self._expand_chunks(validated_chunks, target_count=5)
+            elif len(validated_chunks) > 7:
+                # Merge smaller chunks if needed
+                validated_chunks = self._merge_chunks(validated_chunks, target_count=7)
+            
+            return validated_chunks
+            
+        except Exception as e:
+            self.logger.error(f"Error breaking lesson into chunks: {e}")
+            return self._simple_paragraph_split(lesson_content, lesson)
+    
+    def _simple_paragraph_split(
+        self,
+        lesson_content: str,
+        lesson: ComeFollowMeLesson
+    ) -> list[dict[str, Any]]:
+        """
+        Fallback: Simple paragraph splitting when LLM fails.
+        
+        Args:
+            lesson_content: Full lesson text
+            lesson: ComeFollowMeLesson object
+            
+        Returns:
+            List of chunk dictionaries
+        """
+        # Split by double newlines to get paragraphs
+        paragraphs = [p.strip() for p in lesson_content.split('\n\n') if p.strip() and len(p.strip()) > 50]
+        
+        if not paragraphs:
+            # Fallback to single chunk
+            return [{
+                "index": 0,
+                "text": lesson_content[:1000] if len(lesson_content) > 1000 else lesson_content,
+                "scripture_reference": lesson.scripture_reference,
+            }]
+        
+        # Group paragraphs into 5-7 chunks
+        target_chunks = min(max(5, len(paragraphs) // 3), 7)
+        chunk_size = len(paragraphs) // target_chunks
+        if chunk_size == 0:
+            chunk_size = 1
+        
+        chunks = []
+        for i in range(target_chunks):
+            start_idx = i * chunk_size
+            end_idx = start_idx + chunk_size if i < target_chunks - 1 else len(paragraphs)
+            chunk_paragraphs = paragraphs[start_idx:end_idx]
+            chunk_text = '\n\n'.join(chunk_paragraphs)
+            
+            chunks.append({
+                "index": i,
+                "text": chunk_text,
+                "scripture_reference": lesson.scripture_reference,
+            })
+        
+        return chunks
+    
+    def _expand_chunks(
+        self,
+        chunks: list[dict[str, Any]],
+        target_count: int
+    ) -> list[dict[str, Any]]:
+        """Expand chunks by splitting larger ones to reach target count."""
+        if len(chunks) >= target_count:
+            return chunks
+        
+        expanded = []
+        for chunk in chunks:
+            text = chunk.get("text", "")
+            # Split by paragraphs
+            paragraphs = [p.strip() for p in text.split('\n\n') if p.strip()]
+            
+            if len(paragraphs) > 1 and len(expanded) < target_count - 1:
+                # Split this chunk
+                mid = len(paragraphs) // 2
+                expanded.append({
+                    "index": len(expanded),
+                    "text": '\n\n'.join(paragraphs[:mid]),
+                    "scripture_reference": chunk.get("scripture_reference", ""),
+                })
+                expanded.append({
+                    "index": len(expanded),
+                    "text": '\n\n'.join(paragraphs[mid:]),
+                    "scripture_reference": chunk.get("scripture_reference", ""),
+                })
+            else:
+                expanded.append({
+                    "index": len(expanded),
+                    "text": text,
+                    "scripture_reference": chunk.get("scripture_reference", ""),
+                })
+            
+            if len(expanded) >= target_count:
+                break
+        
+        # Update indices
+        for i, chunk in enumerate(expanded):
+            chunk["index"] = i
+        
+        return expanded[:target_count]
+    
+    def _merge_chunks(
+        self,
+        chunks: list[dict[str, Any]],
+        target_count: int
+    ) -> list[dict[str, Any]]:
+        """Merge smaller chunks to reach target count."""
+        if len(chunks) <= target_count:
+            return chunks
+        
+        # Merge adjacent chunks
+        merged = []
+        chunk_size = len(chunks) // target_count
+        
+        for i in range(target_count):
+            start_idx = i * chunk_size
+            end_idx = start_idx + chunk_size if i < target_count - 1 else len(chunks)
+            chunk_group = chunks[start_idx:end_idx]
+            
+            merged_text = '\n\n'.join([c.get("text", "") for c in chunk_group])
+            merged.append({
+                "index": i,
+                "text": merged_text,
+                "scripture_reference": chunk_group[0].get("scripture_reference", "") if chunk_group else "",
+            })
+        
+        return merged
+    
+    def _get_chunk_for_day(
+        self,
+        week: int,
+        day_of_week: int,
+        chunks: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """
+        Get the chunk for a specific day of the week.
+        
+        Args:
+            week: Week number
+            day_of_week: Day of week (0=Monday, 6=Sunday)
+            chunks: List of available chunks
+            
+        Returns:
+            Chunk dictionary for the day
+        """
+        if not chunks:
+            return {
+                "index": 0,
+                "text": "No lesson content available.",
+                "scripture_reference": "",
+            }
+        
+        # Map day of week to chunk index (wrap if fewer chunks than days)
+        chunk_index = day_of_week % len(chunks)
+        
+        # Get the chunk
+        chunk = chunks[chunk_index].copy()
+        chunk["index"] = chunk_index
+        
+        return chunk
+    
+    async def _get_scriptures_for_chunk(
+        self,
+        chunk: dict[str, Any],
+        lesson: ComeFollowMeLesson
+    ) -> list[dict[str, Any]]:
+        """
+        Get 1-3 relevant scripture verses for a chunk.
+        
+        Args:
+            chunk: Chunk dictionary with text
+            lesson: ComeFollowMeLesson object for context
+            
+        Returns:
+            List of scripture dictionaries
+        """
+        if not self.llm_service:
+            # Fallback to default scripture
+            return [self._default_scripture(lesson)]
+        
+        try:
+            chunk_text = chunk.get("text", "")
+            suggested_ref = chunk.get("scripture_reference", lesson.scripture_reference)
+            
+            prompt = f"""Based on this Come, Follow Me lesson chunk:
+
+Lesson Title: {lesson.title}
+Scripture Reference: {lesson.scripture_reference}
+
+Chunk Content:
+{chunk_text}
+
+Select 1-3 relevant scripture verses that directly relate to this chunk's content.
+Each verse should illuminate or support the concepts in the chunk.
+
+Return JSON array:
+[
+  {{
+    "reference": "Book Chapter:Verse (e.g., 'John 3:16')",
+    "text": "The full verse text",
+    "application": "A brief thought on how this verse applies to the chunk (1-2 sentences)"
+  }}
+]
+
+Return ONLY the JSON array, no other text."""
+
+            system_prompt = (
+                "You are a scripture study assistant. Select relevant scripture verses that "
+                "directly relate to and illuminate the lesson content. Provide accurate "
+                "scripture quotes and practical applications."
+            )
+            
+            result = await self.llm_service.complete_json(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                max_tokens=800,
+                temperature=0.5,
+            )
+            
+            # Handle both list and dict with 'scriptures' key
+            if isinstance(result, list):
+                scriptures = result
+            elif isinstance(result, dict) and "scriptures" in result:
+                scriptures = result["scriptures"]
+            elif isinstance(result, dict) and "reference" in result:
+                # Single scripture returned as dict
+                scriptures = [result]
+            else:
+                self.logger.warning("Unexpected LLM response format for scriptures")
+                return [self._default_scripture(lesson)]
+            
+            # Validate scriptures
+            validated_scriptures = []
+            for scripture in scriptures[:3]:  # Limit to 3
+                if isinstance(scripture, dict) and "reference" in scripture:
+                    validated_scriptures.append({
+                        "reference": scripture.get("reference", ""),
+                        "text": scripture.get("text", ""),
+                        "application": scripture.get("application", ""),
+                    })
+            
+            if not validated_scriptures:
+                return [self._default_scripture(lesson)]
+            
+            return validated_scriptures
+            
+        except Exception as e:
+            self.logger.error(f"Error getting scriptures for chunk: {e}")
+            return [self._default_scripture(lesson)]
+    
+    def _load_cached_chunks(self, week: int) -> Optional[list[dict[str, Any]]]:
+        """
+        Load cached chunks for a week from daily state.
+        
+        Args:
+            week: Week number
+            
+        Returns:
+            List of chunks if found, None otherwise
+        """
+        try:
+            # Try current daily state first
+            state_path = self.config.get_daily_state_path()
+            if state_path.exists():
+                with open(state_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                
+                spiritual_output = data.get("outputs", {}).get("spiritual", {})
+                if spiritual_output:
+                    spiritual_data = spiritual_output.get("data", {})
+                    cached_week = spiritual_data.get("cached_week")
+                    cached_chunks = spiritual_data.get("cached_chunks")
+                    
+                    if cached_week == week and cached_chunks:
+                        return cached_chunks
+            
+            # Try archived states from this week
+            archive_path = self.config.get_archive_path()
+            today = date.today()
+            cfm_start = date(2025, 12, 29)
+            week_start_date = cfm_start + timedelta(days=(week - 1) * 7)
+            
+            # Check a few days from this week
+            for day_offset in range(7):
+                check_date = week_start_date + timedelta(days=day_offset)
+                if check_date > today:
+                    break
+                
+                archive_file = archive_path / f"daily_state_{check_date.isoformat()}.json"
+                if archive_file.exists():
+                    with open(archive_file, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    
+                    spiritual_output = data.get("outputs", {}).get("spiritual", {})
+                    if spiritual_output:
+                        spiritual_data = spiritual_output.get("data", {})
+                        cached_week = spiritual_data.get("cached_week")
+                        cached_chunks = spiritual_data.get("cached_chunks")
+                        
+                        if cached_week == week and cached_chunks:
+                            return cached_chunks
+            
+            return None
+            
+        except Exception as e:
+            self.logger.debug(f"Error loading cached chunks: {e}")
+            return None
+    
+    def _save_cached_chunks(self, week: int, chunks: list[dict[str, Any]]) -> None:
+        """
+        Save chunks to daily state for caching.
+        
+        Args:
+            week: Week number
+            chunks: List of chunk dictionaries
+        """
+        try:
+            state_path = self.config.get_daily_state_path()
+            
+            # Load existing state or create new
+            if state_path.exists():
+                with open(state_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            else:
+                data = {
+                    "date": date.today().isoformat(),
+                    "outputs": {},
+                }
+            
+            # Update spiritual agent output with cached chunks
+            if "outputs" not in data:
+                data["outputs"] = {}
+            
+            if "spiritual" not in data["outputs"]:
+                data["outputs"]["spiritual"] = {"data": {}}
+            
+            spiritual_data = data["outputs"]["spiritual"].get("data", {})
+            spiritual_data["cached_week"] = week
+            spiritual_data["cached_chunks"] = chunks
+            data["outputs"]["spiritual"]["data"] = spiritual_data
+            
+            # Save updated state
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, default=str)
+            
+        except Exception as e:
+            self.logger.warning(f"Error saving cached chunks: {e}")
+            # Non-critical, continue without caching
     
     def _get_previous_paragraph(self) -> Optional[str]:
         """

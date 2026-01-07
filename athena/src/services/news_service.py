@@ -174,8 +174,14 @@ class NewsService:
         if related_match:
             title = title[:related_match.start()].strip()
         
-        # Remove "(Main headline, Xth story, link)" pattern (case-insensitive, flexible spacing)
-        title = re.sub(r'\(Main\s+headline[^)]*\)', '', title, flags=re.IGNORECASE)
+        # Remove any parentheses containing "Main headline" or metadata patterns
+        # This catches: (Main headline, 1st story, link), (Main headline, 2nd story, link), etc.
+        title = re.sub(r'\([^)]*Main\s+headline[^)]*\)', '', title, flags=re.IGNORECASE)
+        title = re.sub(r'\([^)]*\d+\w*\s+story[^)]*link[^)]*\)', '', title, flags=re.IGNORECASE)
+        title = re.sub(r'\([^)]*link[^)]*\d+\w*\s+story[^)]*\)', '', title, flags=re.IGNORECASE)
+        
+        # Remove any standalone metadata text (without parentheses)
+        title = re.sub(r'Main\s+headline[^,)]*,\s*\d+\w*\s+story[^,)]*,\s*link', '', title, flags=re.IGNORECASE)
         
         # Handle duplicate headlines - split by newlines or multiple spaces
         # If we find the same headline twice, keep only the first
@@ -184,7 +190,8 @@ class NewsService:
             first_part = parts[0].strip()
             if first_part and len(first_part) > 5:  # Only process if first part is substantial
                 # Clean the first part
-                first_clean = re.sub(r'\(Main\s+headline[^)]*\)', '', first_part, flags=re.IGNORECASE).strip()
+                first_clean = re.sub(r'\([^)]*Main\s+headline[^)]*\)', '', first_part, flags=re.IGNORECASE).strip()
+                first_clean = re.sub(r'\([^)]*\d+\w*\s+story[^)]*link[^)]*\)', '', first_clean, flags=re.IGNORECASE).strip()
                 first_norm = re.sub(r'\s+', ' ', first_clean.upper())
                 
                 # Check if any subsequent part is a duplicate
@@ -194,7 +201,8 @@ class NewsService:
                     if not part_clean:
                         continue
                     # Remove metadata from part
-                    part_clean = re.sub(r'\(Main\s+headline[^)]*\)', '', part_clean, flags=re.IGNORECASE).strip()
+                    part_clean = re.sub(r'\([^)]*Main\s+headline[^)]*\)', '', part_clean, flags=re.IGNORECASE).strip()
+                    part_clean = re.sub(r'\([^)]*\d+\w*\s+story[^)]*link[^)]*\)', '', part_clean, flags=re.IGNORECASE).strip()
                     if not part_clean:
                         continue
                     part_norm = re.sub(r'\s+', ' ', part_clean.upper())
@@ -210,8 +218,10 @@ class NewsService:
                 if found_duplicate:
                     title = first_clean
         
-        # Remove any remaining metadata patterns (safety check)
-        title = re.sub(r'\(Main\s+headline[^)]*\)', '', title, flags=re.IGNORECASE)
+        # Final cleanup - remove any remaining metadata patterns
+        title = re.sub(r'\([^)]*Main\s+headline[^)]*\)', '', title, flags=re.IGNORECASE)
+        title = re.sub(r'\([^)]*\d+\w*\s+story[^)]*link[^)]*\)', '', title, flags=re.IGNORECASE)
+        title = re.sub(r'Main\s+headline[^,)]*,\s*\d+\w*\s+story[^,)]*,\s*link', '', title, flags=re.IGNORECASE)
         title = re.sub(r'Related\s+stories\s*:.*$', '', title, flags=re.IGNORECASE)
         
         # Clean up any extra whitespace

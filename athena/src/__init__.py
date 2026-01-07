@@ -10,7 +10,7 @@ Agents:
     1. Orchestrator - Coordinates all agents and compiles output
     2. Weather - Current conditions and severity alerts
     3. Calendar - Schedule priorities and free blocks
-    4. Social Radar - Birthday reminders from calendar and Facebook
+    4. Social Radar - Social event tracking (placeholder)
     5. Fitness - Recovery score and workout recommendations
     6. WGU - Network+ exam study planning
     7. Event Scout - Tech event discovery

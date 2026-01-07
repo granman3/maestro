@@ -151,12 +151,30 @@ Return a JSON array of the top 3 priorities with this structure:
             )
             
             # Handle both dict with 'items' key and direct list
+            priorities = []
             if isinstance(result, dict) and "items" in result:
-                return result["items"][:3]
+                priorities = result["items"][:3]
             elif isinstance(result, list):
-                return result[:3]
-            else:
-                return []
+                priorities = result[:3]
+            
+            # Match priorities back to events to get dates
+            for priority in priorities:
+                event_name = priority.get("event", "")
+                # Find matching event (case-insensitive, partial match)
+                matching_event = None
+                for event in events:
+                    if event_name.lower() in event.summary.lower() or event.summary.lower() in event_name.lower():
+                        matching_event = event
+                        break
+                
+                if matching_event:
+                    # Add date in YYYY-MM-DD format
+                    priority["date"] = matching_event.start.strftime("%Y-%m-%d")
+                else:
+                    # If no match found, try to extract from reason or set to None
+                    priority["date"] = None
+            
+            return priorities
                 
         except Exception as e:
             self.logger.error(f"Priority analysis failed: {e}")
@@ -187,6 +205,7 @@ Return a JSON array of the top 3 priorities with this structure:
                 "reason": "Upcoming event" if event.start.date() == today else "This week",
                 "urgency": "high" if event.start.date() == today else "medium",
                 "preparation_needed": "",
+                "date": event.start.strftime("%Y-%m-%d"),
             })
         
         return priorities

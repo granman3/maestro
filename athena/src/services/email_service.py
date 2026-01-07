@@ -158,14 +158,6 @@ class EmailService:
                 lines.append(spiritual["summary"])
                 lines.append("")
         
-        # Birthdays
-        if "social_radar" in data:
-            social = data["social_radar"].get("data", {})
-            if "summary" in social:
-                lines.append("BIRTHDAYS")
-                lines.append(social["summary"])
-                lines.append("")
-        
         # News
         if "news" in data:
             news = data["news"]
@@ -176,6 +168,14 @@ class EmailService:
                     lines.append(f"• {story.get('title', 'N/A')}")
                 lines.append("")
         
+        # Italian Words
+        if "linguist" in data:
+            linguist = data["linguist"].get("data", {})
+            if "summary" in linguist:
+                lines.append("ITALIAN VOCABULARY")
+                lines.append(linguist["summary"])
+                lines.append("")
+        
         # LinkedIn Draft
         if "ghostwriter" in data:
             gw = data["ghostwriter"].get("data", {})
@@ -183,14 +183,6 @@ class EmailService:
                 lines.append("LINKEDIN DRAFT")
                 lines.append(gw["draft"])
                 lines.append(f"Hashtags: {' '.join(gw.get('hashtags', []))}")
-                lines.append("")
-        
-        # Italian Words
-        if "linguist" in data:
-            linguist = data["linguist"].get("data", {})
-            if "summary" in linguist:
-                lines.append("ITALIAN VOCABULARY")
-                lines.append(linguist["summary"])
                 lines.append("")
         
         return "\n".join(lines)

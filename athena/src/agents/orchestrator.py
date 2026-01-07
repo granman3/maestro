@@ -106,7 +106,6 @@ class OrchestratorAgent(BaseAgent):
             agent = EventScoutAgent(
                 self.config,
                 self.llm_service,
-                self.oauth_manager,
             )
         elif agent_name == "spiritual":
             agent = SpiritualAgent(

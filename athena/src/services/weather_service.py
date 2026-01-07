@@ -126,62 +126,100 @@ class WeatherService:
         if location is None:
             location = self.config.location
         
-        params = {
-            "q": location,
-            "appid": self.api_key,
-            "units": "imperial",  # Use Fahrenheit
-        }
+        # Try different location formats if the first one fails
+        location_formats = [location]
+        
+        # If location contains a comma, try variations
+        if "," in location:
+            parts = [p.strip() for p in location.split(",")]
+            # Try: "City, State, US"
+            if len(parts) == 2:
+                location_formats.append(f"{parts[0]}, {parts[1]}, US")
+                location_formats.append(parts[0])  # Just city name
+            # Try: "City, State"
+            elif len(parts) >= 2:
+                location_formats.append(f"{parts[0]}, {parts[1]}")
+                location_formats.append(parts[0])
+        else:
+            # If no comma, try adding state/country
+            location_formats.append(f"{location}, US")
         
         last_exception: Optional[Exception] = None
         
         for attempt in range(retry_count + 1):
-            try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
-                        f"{self.BASE_URL}/weather",  # Current weather (free plan)
-                        params=params,
-                        timeout=aiohttp.ClientTimeout(total=30),
-                    ) as response:
-                        if response.status == 200:
-                            data = await response.json()
-                            return self._parse_weather_response(data, location)
-                        
-                        error_text = await response.text()
-                        
-                        # Provide helpful error messages for common issues
-                        if response.status == 401:
-                            error_msg = (
-                                f"Weather API error 401 (Unauthorized): {error_text}\n"
-                                "This usually means:\n"
-                                "  1. Your API key is missing or incorrect\n"
-                                "  2. Your API key is not activated yet (wait a few hours after signup)\n"
-                                "  3. You're using the wrong API key\n"
-                                "  4. You're trying to access a feature not available in your subscription tier\n"
-                                "Please check your WEATHER_API_KEY in the .env file and verify it at https://openweathermap.org/api"
+            # Try each location format
+            for loc_format in location_formats:
+                try:
+                    params = {
+                        "q": loc_format,
+                        "appid": self.api_key,
+                        "units": "imperial",  # Use Fahrenheit
+                    }
+                    
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(
+                            f"{self.BASE_URL}/weather",  # Current weather (free plan)
+                            params=params,
+                            timeout=aiohttp.ClientTimeout(total=30),
+                        ) as response:
+                            if response.status == 200:
+                                data = await response.json()
+                                return self._parse_weather_response(data, loc_format)
+                            
+                            error_text = await response.text()
+                            
+                            # If 404, try next location format
+                            if response.status == 404:
+                                logger.debug(f"Location '{loc_format}' not found, trying next format...")
+                                continue
+                            
+                            # Provide helpful error messages for common issues
+                            if response.status == 401:
+                                error_msg = (
+                                    f"Weather API error 401 (Unauthorized): {error_text}\n"
+                                    "This usually means:\n"
+                                    "  1. Your API key is missing or incorrect\n"
+                                    "  2. Your API key is not activated yet (wait a few hours after signup)\n"
+                                    "  3. You're using the wrong API key\n"
+                                    "  4. You're trying to access a feature not available in your subscription tier\n"
+                                    "Please check your WEATHER_API_KEY in the .env file and verify it at https://openweathermap.org/api"
+                                )
+                                raise RuntimeError(error_msg)
+                            
+                            # For other errors, raise immediately
+                            raise RuntimeError(
+                                f"Weather API error {response.status}: {error_text}"
                             )
-                            raise RuntimeError(error_msg)
-                        
-                        raise RuntimeError(
-                            f"Weather API error {response.status}: {error_text}"
-                        )
-                        
-            except asyncio.TimeoutError as e:
-                last_exception = e
-                logger.error(f"Weather request timeout (attempt {attempt + 1})")
-                
-            except aiohttp.ClientError as e:
-                last_exception = e
-                logger.error(f"Weather request failed (attempt {attempt + 1}): {e}")
-                
-            except Exception as e:
-                last_exception = e
-                logger.error(f"Weather error (attempt {attempt + 1}): {e}")
+                            
+                except RuntimeError:
+                    # Re-raise RuntimeError (401, etc.) immediately
+                    raise
+                except asyncio.TimeoutError as e:
+                    last_exception = e
+                    logger.error(f"Weather request timeout for '{loc_format}' (attempt {attempt + 1})")
+                    # Continue to next format or retry
+                    continue
+                except aiohttp.ClientError as e:
+                    last_exception = e
+                    logger.error(f"Weather request failed for '{loc_format}' (attempt {attempt + 1}): {e}")
+                    # Continue to next format or retry
+                    continue
+                except Exception as e:
+                    last_exception = e
+                    logger.error(f"Weather error for '{loc_format}' (attempt {attempt + 1}): {e}")
+                    # Continue to next format or retry
+                    continue
             
+            # If we get here, all location formats failed for this attempt
             if attempt < retry_count:
+                logger.warning(f"All location formats failed (attempt {attempt + 1}), retrying...")
                 delay = retry_delay * (2 ** attempt)
                 await asyncio.sleep(delay)
         
-        raise RuntimeError(f"Weather fetch failed after {retry_count} retries: {last_exception}")
+        raise RuntimeError(
+            f"Weather fetch failed after {retry_count + 1} attempts with all location formats. "
+            f"Last error: {last_exception}"
+        )
     
     def _parse_weather_response(
         self,

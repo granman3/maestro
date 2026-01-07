@@ -285,18 +285,6 @@
             font-style: italic;
         }
         
-        /* Birthday */
-        .birthday {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 12px 0;
-        }
-        
-        .birthday-icon {
-            font-size: 24px;
-        }
-        
         /* Footer */
         .footer {
             text-align: center;
@@ -416,7 +404,9 @@
                     <div class="card-title">Top Priorities</div>
                     {% for priority in calendar.data.priorities[:3] %}
                     <div style="padding: 8px 0; border-bottom: 1px solid #eee;">
-                        <div style="font-weight: 600; margin-bottom: 4px;">{{ priority.event }}</div>
+                        <div style="font-weight: 600; margin-bottom: 4px;">
+                            {{ priority.event }}{% if priority.date %} ({{ priority.date }}){% endif %}
+                        </div>
                         <div style="font-size: 13px; color: #666;">
                             <span style="display: inline-block; background: {% if priority.urgency == 'high' %}#fee2e2{% elif priority.urgency == 'medium' %}#fef3c7{% else %}#d1fae5{% endif %}; padding: 2px 8px; border-radius: 4px; font-size: 11px; text-transform: uppercase; margin-right: 8px;">
                                 {{ priority.urgency }}
@@ -455,30 +445,6 @@
                     ⚠️ {{ conditions.alerts|join('. ') }}
                 </div>
                 {% endif %}
-            </div>
-        </div>
-        {% endif %}
-        
-        <!-- Birthdays Section -->
-        {% if social_radar and social_radar.data and social_radar.data.birthdays %}
-        <div class="section">
-            <div class="section-title">🎂 Birthdays</div>
-            <div class="section-content">
-                {% for bday in social_radar.data.birthdays %}
-                <div class="birthday">
-                    <span class="birthday-icon">🎉</span>
-                    <div>
-                        <strong>{{ bday.name }}</strong>
-                        {% if bday.days_until == 0 %}
-                        <span style="color: #ef4444;">TODAY!</span>
-                        {% elif bday.days_until == 1 %}
-                        <span>Tomorrow</span>
-                        {% else %}
-                        <span>In {{ bday.days_until }} days</span>
-                        {% endif %}
-                    </div>
-                </div>
-                {% endfor %}
             </div>
         </div>
         {% endif %}
@@ -618,6 +584,38 @@
         </div>
         {% endif %}
         
+        <!-- Italian Vocabulary Section -->
+        {% if linguist and linguist.data and linguist.data.vocabulary %}
+        <div class="section">
+            <div class="section-title">🇮🇹 Italian Vocabulary</div>
+            <div class="section-content">
+                {% for word in linguist.data.vocabulary[:5] %}
+                <div class="vocab-word">
+                    <span class="italian">{{ word.italian }}</span>
+                    <span class="english">— {{ word.english }}</span>
+                    <span class="pos">{{ word.part_of_speech }}</span>
+                    <div class="example">{{ word.example_italian }}</div>
+                </div>
+                {% endfor %}
+                {% if linguist.data.vocabulary|length > 5 %}
+                <details style="margin-top: 12px;">
+                    <summary style="cursor: pointer; color: #667eea;">
+                        Show {{ linguist.data.vocabulary|length - 5 }} more words
+                    </summary>
+                    {% for word in linguist.data.vocabulary[5:] %}
+                    <div class="vocab-word">
+                        <span class="italian">{{ word.italian }}</span>
+                        <span class="english">— {{ word.english }}</span>
+                        <span class="pos">{{ word.part_of_speech }}</span>
+                        <div class="example">{{ word.example_italian }}</div>
+                    </div>
+                    {% endfor %}
+                </details>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        
         <!-- LinkedIn Draft Section -->
         {% if ghostwriter and ghostwriter.data and ghostwriter.data.draft %}
         <div class="section">
@@ -647,38 +645,6 @@
                         {% endfor %}
                     </ul>
                 </div>
-                {% endif %}
-            </div>
-        </div>
-        {% endif %}
-        
-        <!-- Italian Vocabulary Section -->
-        {% if linguist and linguist.data and linguist.data.vocabulary %}
-        <div class="section">
-            <div class="section-title">🇮🇹 Italian Vocabulary</div>
-            <div class="section-content">
-                {% for word in linguist.data.vocabulary[:5] %}
-                <div class="vocab-word">
-                    <span class="italian">{{ word.italian }}</span>
-                    <span class="english">— {{ word.english }}</span>
-                    <span class="pos">{{ word.part_of_speech }}</span>
-                    <div class="example">{{ word.example_italian }}</div>
-                </div>
-                {% endfor %}
-                {% if linguist.data.vocabulary|length > 5 %}
-                <details style="margin-top: 12px;">
-                    <summary style="cursor: pointer; color: #667eea;">
-                        Show {{ linguist.data.vocabulary|length - 5 }} more words
-                    </summary>
-                    {% for word in linguist.data.vocabulary[5:] %}
-                    <div class="vocab-word">
-                        <span class="italian">{{ word.italian }}</span>
-                        <span class="english">— {{ word.english }}</span>
-                        <span class="pos">{{ word.part_of_speech }}</span>
-                        <div class="example">{{ word.example_italian }}</div>
-                    </div>
-                    {% endfor %}
-                </details>
                 {% endif %}
             </div>
         </div>
