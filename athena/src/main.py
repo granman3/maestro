@@ -42,83 +42,56 @@ async def run_morning_brief(
         True if successful, False otherwise
     """
     # Configure logging
-    log_level = logging.DEBUG if debug else logging.INFO
+    log_level = logging.DEBUG if debug else logging.ERROR
     configure_root_logger(log_level)
     logger = get_logger("athena.main")
     
-    logger.info("=" * 60)
-    logger.info(f"Starting Morning Brief - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    logger.info("=" * 60)
+    if debug:
+        logger.info("=" * 60)
+        logger.info(f"Starting Morning Brief - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        logger.info("=" * 60)
     
     try:
         # Load configuration
         config = Config.load()
-        logger.info(f"Configuration loaded. Location: {config.location}")
+        if debug:
+            logger.info(f"Configuration loaded. Location: {config.location}")
         
         # Create and run orchestrator
         orchestrator = OrchestratorAgent(config)
         
-        logger.info("Executing morning brief workflow...")
+        if debug:
+            logger.info("Executing morning brief workflow...")
+            
         result = await orchestrator.execute(send_email=send_email)
         
         # Log results
         if result.is_success:
-            logger.info("Morning brief completed successfully!")
+            if debug:
+                logger.info("Morning brief completed successfully!")
+            
+            # Minimal output for success
+            print("SUCCESS")
+            
+            # Print minimal summary of what happened
             data = result.data
-            
-            # Print summary
-            print("\n" + "=" * 60)
-            print("MORNING BRIEF COMPLETE")
-            print("=" * 60)
-            print(f"Execution time: {data.get('execution_time', 'N/A')}")
-            print(f"Agents executed: {len(data.get('agents_executed', []))}")
-            
             summary = data.get("summary", {})
-            successful = summary.get('successful', [])
-            partial = summary.get('partial', [])
             failed = summary.get('failed', [])
-            disabled = summary.get('disabled', [])
-            
-            print(f"  - Successful: {len(successful)}")
-            if successful:
-                print(f"    {', '.join(successful)}")
-            
-            if partial:
-                print(f"  - Partial: {len(partial)}")
-                print(f"    {', '.join(partial)}")
-                # Show error messages for partial agents
-                for agent_name in partial:
-                    agent_output = data.get('outputs', {}).get(agent_name, {})
-                    if isinstance(agent_output, dict) and agent_output.get('error'):
-                        print(f"      {agent_name}: {agent_output['error']}")
             
             if failed:
-                print(f"  - Failed: {len(failed)}")
-                print(f"    {', '.join(failed)}")
-                # Show error messages for failed agents
-                for agent_name in failed:
-                    agent_output = data.get('outputs', {}).get(agent_name, {})
-                    if isinstance(agent_output, dict) and agent_output.get('error'):
-                        print(f"      {agent_name}: {agent_output['error']}")
-            
-            if disabled:
-                print(f"  - Disabled: {len(disabled)}")
-                print(f"    {', '.join(disabled)}")
+                print(f"Warnings: {len(failed)} agents failed ({', '.join(failed)})")
             
             if data.get("email_sent"):
-                print("\n✅ Email sent successfully!")
+                print("Email sent successfully.")
             elif send_email:
-                print("\n⚠️ Email not sent (check configuration)")
-            else:
-                print("\n📧 Email skipped (--no-email flag)")
-            
-            print("=" * 60 + "\n")
+                print("Email not sent (check configuration).")
             
             return True
         else:
             logger.error(f"Morning brief failed: {result.error}")
-            print(f"\n❌ Morning brief failed: {result.error}\n")
+            print(f"ERROR: {result.error}")
             return False
+
             
     except Exception as e:
         logger.error(f"Fatal error: {e}")

@@ -46,6 +46,7 @@ class CalendarEvent:
             "attendees": self.attendees,
             "status": self.status,
             "duration_minutes": self.duration_minutes(),
+            "day_of_week": self.start.strftime("%A"),
         }
 
 

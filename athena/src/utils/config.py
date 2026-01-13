@@ -15,14 +15,14 @@ class LLMConfig:
     model: str = "deepseek-chat"
     temperature: float = 0.7
     max_tokens: int = 2000
-    timeout: int = 60
+    timeout: int = 120
 
 
 @dataclass
 class AgentConfig:
     """Per-agent configuration settings."""
     enabled: bool = True
-    timeout: int = 30
+    timeout: int = 120
     retry_count: int = 3
     retry_delay: float = 1.0
 
@@ -46,7 +46,6 @@ class Config:
     # Paths
     base_path: Path = field(default_factory=lambda: Path(__file__).parent.parent.parent)
     data_path: Path = field(default_factory=lambda: Path(__file__).parent.parent.parent / "data")
-    templates_path: Path = field(default_factory=lambda: Path(__file__).parent.parent.parent / "templates")
     
     # User settings
     location: str = "Lehi, UT"
@@ -110,7 +109,6 @@ class Config:
         config = cls(
             base_path=base_path,
             data_path=base_path / "data",
-            templates_path=base_path / "templates",
         )
         
         # Load from environment
@@ -194,10 +192,6 @@ class Config:
     def get_failed_emails_path(self) -> Path:
         """Get path to failed emails directory."""
         return self.data_path / "failed_emails"
-    
-    def get_prompt_path(self, prompt_name: str) -> Path:
-        """Get path to a prompt template file."""
-        return self.templates_path / "prompts" / f"{prompt_name}.txt"
     
     def _validate(self) -> None:
         """Validate configuration and log warnings for missing required values."""

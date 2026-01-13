@@ -361,7 +361,9 @@ Headlines:
 Return JSON with the indices of relevant stories (1-based):
 {{"relevant_indices": [1, 5, 12, ...]}}
 
-Only include stories directly relevant to tech/software. Be selective."""
+Only include stories directly relevant to tech/software. Be selective.
+
+CRITICAL: Return ONLY valid JSON. Do not include any conversational text like "Here are the stories..." or "I have found...". Just the JSON object."""
 
             result = await self.llm_service.complete_json(
                 prompt=prompt,

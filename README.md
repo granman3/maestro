@@ -12,7 +12,6 @@ flowchart TB
     
     Orchestrator --> Weather[Weather Agent]
     Orchestrator --> Calendar[Calendar Agent]
-    Orchestrator --> Social[Social Radar Agent]
     Orchestrator --> Fitness[Fitness Agent]
     Orchestrator --> WGU[WGU Agent]
     Orchestrator --> Events[Event Scout Agent]
@@ -50,13 +49,12 @@ athena/
 │   │   ├── orchestrator.py        # The Orchestrator (Agent 1)
 │   │   ├── weather_agent.py       # Weather Agent (Agent 2)
 │   │   ├── calendar_agent.py      # Calendar Agent (Agent 3)
-│   │   ├── social_radar_agent.py  # Social Radar (Agent 4)
-│   │   ├── fitness_agent.py       # Fitness Agent (Agent 5)
-│   │   ├── wgu_agent.py           # WGU Agent (Agent 6)
-│   │   ├── event_scout_agent.py   # Event Scout (Agent 7)
-│   │   ├── ghostwriter_agent.py   # Ghostwriter (Agent 8)
-│   │   ├── spiritual_agent.py     # Spiritual Agent (Agent 9)
-│   │   └── linguist_agent.py      # Linguist Agent (Agent 10)
+│   │   ├── fitness_agent.py       # Fitness Agent (Agent 4)
+│   │   ├── wgu_agent.py           # WGU Agent (Agent 5)
+│   │   ├── event_scout_agent.py   # Event Scout (Agent 6)
+│   │   ├── ghostwriter_agent.py   # Ghostwriter (Agent 7)
+│   │   ├── spiritual_agent.py     # Spiritual Agent (Agent 8)
+│   │   ├── linguist_agent.py      # Linguist Agent (Agent 9)
 │   ├── services/
 │   │   ├── __init__.py
 │   │   ├── oauth_manager.py       # Centralized OAuth token management
@@ -75,7 +73,8 @@ athena/
 │   │   ├── __init__.py
 │   │   ├── config.py              # Configuration management
 │   │   ├── state_manager.py       # Daily State JSON manager
-│   │   └── logger.py              # Logging utilities
+│   │   ├── logger.py              # Logging utilities
+│   │   └── templates.py           # Template strings and prompts
 │   └── main.py                    # Entry point
 ├── data/
 │   ├── daily_state.json           # Daily goals and state
@@ -83,9 +82,7 @@ athena/
 │   ├── tokens.json                # OAuth tokens (encrypted, gitignored)
 │   ├── archive/                   # Archived daily state files
 │   └── failed_emails/             # Failed email backups
-├── templates/
-│   ├── email_template.html        # HTML email template
-│   └── prompts/                   # LLM prompt templates
+├── templates/                 # (Deprecated) Old templates directory, migrating to src/utils/templates.py
 ├── requirements.txt
 ├── .env.example                   # Environment variables template
 ├── README.md
@@ -121,16 +118,15 @@ All agents inherit from `BaseAgent` which provides:
 1. Load Daily State (if exists)
 2. Execute Weather Agent → get weather data
 3. Execute Calendar Agent → get schedule and free blocks
-4. Execute Social Radar → get social event reminders
-5. Execute Fitness Agent (with weather data) → get workout plan
-6. Execute WGU Agent (with free blocks) → get study plan
-7. Execute Event Scout → get event recommendations
-8. Execute Spiritual Agent → get current week's Come, Follow Me lesson and related scripture
-9. Execute Linguist Agent (with calendar/fitness context) → get 15 Italian vocabulary words
-10. Execute News Service → get top 3 Drudge Report stories (for email) and filtered stories (for Ghostwriter)
-11. Execute Ghostwriter (with fitness, WGU, calendar, and world events) → generate LinkedIn post
-12. Compile all outputs into HTML email (including top 3 news stories)
-13. Save goals to Daily State JSON
+4. Execute Fitness Agent (with weather data) → get workout plan
+5. Execute WGU Agent (with free blocks) → get study plan
+6. Execute Event Scout → get event recommendations
+7. Execute Spiritual Agent → get current week's Come, Follow Me lesson and daily scripture chunk
+8. Execute Linguist Agent (with calendar/fitness context) → get 15 Italian vocabulary words
+9. Execute News Service → get top 3 Drudge Report stories (for email) and filtered stories (for Ghostwriter)
+10. Execute Ghostwriter (with fitness, WGU, calendar, and world events) → generate LinkedIn post
+11. Compile all outputs into HTML email (including top 3 news stories)
+12. Save goals to Daily State JSON
 
 ### 3. Agent-Specific Implementations
 
@@ -141,13 +137,9 @@ All agents inherit from `BaseAgent` which provides:
 
 #### Calendar Agent
 - API: Google Calendar
-- Output: Top 3 priorities, conflicts, free blocks
+- Output: Top 3 priorities (with Day of Week), conflicts, free blocks
 - Uses Google Calendar API v3
 
-#### Social Radar Agent
-
-- **Status**: Placeholder for future social tracking features
-- **Output**: Empty data (birthday tracking removed)
 
 #### Fitness Agent
 - API: Strava API
@@ -165,12 +157,13 @@ All agents inherit from `BaseAgent` which provides:
 #### Event Scout Agent
 
 - **Data Sources**: 
-  - Meetup (API)
-  - Luma (web scraping)
+  - Meetup (API/Scraping)
+  - Luma (web scraping - Tech/Salt Lake City focus)
   - Silicon Slopes (web scraping)
+  - Utah Geek Events (web scraping)
 - **Filters**: Tech/networking events in Lehi or Online
 - **Keywords**: "Rust", "Network+", "Startups"
-- **Output**: Top 1-2 relevant events (deduplicated across sources)
+- **Output**: Top 5 relevant events (deduplicated across sources)
 
 #### Ghostwriter Agent
 
@@ -192,6 +185,7 @@ All agents inherit from `BaseAgent` which provides:
 - **Output**: 
   - Current week's lesson topic/theme
   - One related scripture verse
+  - **Daily Scripture Reading**: Chunks the weekly lesson into daily readings
 - **Data Source**: Scrapes LDS.org or uses Come, Follow Me schedule
 - **Weekly Focus**: Determines current week and provides that week's lesson
 
@@ -397,7 +391,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 1. Orchestrator Agent
 2. Weather Agent
 3. Calendar Agent
-4. Social Radar Agent
 
 ### Phase 3: Specialized Agents
 
@@ -484,10 +477,6 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 - **Lookback Period**: Next 7 days for comprehensive context
 - **Conflict Detection**: LLM identifies overlapping meetings and travel constraints
 
-### Social Radar Agent
-
-- **Status**: Placeholder for future social tracking features
-- **Output**: Empty data (birthday tracking removed as data is not available)
 
 ### Fitness Agent Specifications
 
@@ -508,8 +497,7 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 
 - **Data Sources**: 
   - **Meetup**: Web scraping from search results
-  - **LinkedIn Events**: Web scraping from events search
-  - **Luma**: Web scraping from discover/search pages (including Utah-specific: https://lu.ma/discover/utah)
+  - **Luma**: Web scraping from discover/search pages (including Tech and Salt Lake City)
   - **Silicon Slopes**: Web scraping from https://www.siliconslopes.com/events
   - **Utah Geek Events**: Web scraping from https://www.utahgeekevents.com/events
 - **Scraping Method**: Web scraping approach for all sources
@@ -545,6 +533,7 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 - **Output**: 
   - Current week's lesson topic/theme (e.g., "Matthew 5-7: The Sermon on the Mount")
   - One related scripture verse that ties to the lesson
+  - **Daily Scripture Reading**: Break down the weekly lesson into daily chunks/readings
 - **Weekly Calculation**: Determines which week of the year and matches to Come, Follow Me schedule
 - **Scripture Selection**: LLM or rule-based selection of a relevant scripture verse for the lesson
 
@@ -611,8 +600,8 @@ The OAuth Manager provides a unified interface for managing OAuth tokens across 
 - **Categories**:
   - **Health & Fitness**: Weather, Fitness Agent output
   - **Learning**: WGU Agent, Linguist Agent (Italian words)
-  - **Spiritual**: Spiritual Agent (Come, Follow Me)
-  - **Schedule**: Calendar Agent, Social Radar Agent
+  - **Spiritual**: Spiritual Agent (Come, Follow Me, Daily Reading)
+  - **Schedule**: Calendar Agent
   - **Opportunities**: Event Scout Agent
   - **News**: Top 3 Drudge Report stories
   - **Content**: Ghostwriter Agent (LinkedIn draft)

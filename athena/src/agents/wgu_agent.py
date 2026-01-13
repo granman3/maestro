@@ -288,7 +288,7 @@ Return JSON:
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are a Network+ exam question writer. Create challenging but fair questions.",
-                max_tokens=400,
+                max_tokens=2000,
             )
             
             return result

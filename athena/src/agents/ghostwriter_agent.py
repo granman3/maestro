@@ -15,7 +15,7 @@ class GhostwriterAgent(BaseAgent):
     
     Features:
     - Multi-context synthesis (fitness, WGU, calendar, news)
-    - 150-word LinkedIn draft generation
+    - Detailed LinkedIn draft generation
     - Metaphor style connecting activities to software engineering
     - Suggested hashtags (3-5)
     - Optimal posting time recommendation
@@ -191,52 +191,39 @@ class GhostwriterAgent(BaseAgent):
         context_text = "\n".join(f"- {p}" for p in context_parts) if context_parts else "General day"
         full_input_data = "\n\n".join(detailed_context) if detailed_context else "No additional input data available"
         
-        prompt = f"""Write a compelling 150-word LinkedIn post for a software engineer based on this context:
+        prompt = f"""You are a master of metaphorical storytelling for a tech audience. Your goal: Write a high-energy, dynamic LinkedIn post that fuses Current Events, Daily Life, and AI/Tech concepts into a powerful insight.
 
-Today's Context Summary:
+CONTEXT:
 {context_text}
 
-Full Input Data Available:
+FULL DATA:
 {full_input_data}
 
-CRITICAL: Structure your post for maximum engagement:
+STYLE GUIDE:
+1. **The Vibe**: Dynamic, Urgent, Insightful. Not "corporate safe," but "thought leader."
+2. **The Formula**:
+   - **The Chaos (Current Events/News)**: Start with the "noise" of the world. Treat the news stream like a DDOS attack, an unsecured network, or unfiltered training data.
+   - **The Order (Tech/AI + Life)**: Contrast the chaos with something you are doing TODAY (Workout, Study, Church, Coding). Frame this activity as the "Firewall," "Alignment Function," "Clean Architecture," or "Optimizer."
+   - **The Synthesis**: Conclude that the discipline we apply to [AI/Code] is the same discipline we need in life.
 
-1. **HOOK (First 1-2 lines)**: Start with a surprising observation, relatable struggle, or intriguing statement that makes people stop scrolling. Examples:
-   - "I almost skipped my workout this morning. Here's what changed my mind..."
-   - "Three hours into studying Network+ protocols, I realized something about my code..."
-   - "My calendar looked like a distributed system today - and that's exactly the problem."
+3. **Key Themes to Weave In**:
+   - **AI & Systems**: Use terms like: Neural weights, training run, inference, context window, latency, firewall, encryption, signal-to-noise, alignment.
+   - **Daily Life**: Use the specific details from the context (e.g. running 5k, studying HTTP, attending Church).
 
-2. **STORY/INSIGHT (Middle)**: 
-   - Use vivid metaphors connecting your daily activities to software engineering concepts
-   - Share a specific moment, realization, or challenge (not generic platitudes)
-   - Show vulnerability or a "before/after" moment
-   - Make it personal but universally relatable
+EXAMPLE STRUCTURE (Do not copy, use as inspiration):
+"The news cycle today is a hallucinating LLM—unreliable and noisy. [Current Event Reference]. Meanwhile, I'm [Activity: e.g., deep in SQL optimization]. It hit me: we need 'referential integrity' for our minds just as much as our databases. [Insight]. How are you prompting your own brain today?"
 
-3. **VALUE/TAKEAWAY (End)**: 
-   - End with a thought-provoking question that invites discussion
-   - Or share a concrete lesson others can apply
-   - Make it actionable or debatable
-
-Engagement Principles:
-- Lead with emotion or curiosity, not facts
-- Use specific details (not "I learned something" but "I discovered X when Y happened")
-- Connect personal experiences to professional insights
-- Avoid humble brags - focus on the journey, not achievements
-- Write like you're talking to a colleague, not giving a TED talk
-
-Strong Metaphor Examples:
-- "Just like refactoring legacy code, my morning run helped me clear mental technical debt - both require breaking down complex systems into manageable pieces"
-- "Studying Network+ protocols made me realize: understanding fundamentals is like having a solid API contract - everything else builds on that foundation"
-- "My packed schedule today felt like a distributed system without proper load balancing - sustainable only with intentional planning"
-
-Weak (avoid): "I had a great day learning and growing" or "Consistency is key in software engineering"
-
-Write ONLY the post content, no hashtags or additional commentary. Aim for 140-160 words."""
+Requirements:
+- Length: Minimum 250 words. Do not be concise. Expand on your thoughts.
+- Tone: Professional but edgy/modern.
+- NO hashtags in the output (handled separately).
+- NO "I hope you have a great day" fluff.
+"""
 
         response = await self.llm_service.complete(
             prompt=prompt,
-            system_prompt="You are a skilled software engineer who writes highly engaging LinkedIn content. Your posts stop people from scrolling because they're authentic, relatable, and offer genuine value. You avoid generic statements and instead use specific stories, vivid metaphors, and thought-provoking insights that spark meaningful conversations.",
-            max_tokens=400,
+            system_prompt="You are a skilled software engineer building a personal brand. You write punchy, high-impact posts that look at life through the lens of code and AI systems.",
+            max_tokens=1000,
         )
         
         # Clean up response
@@ -244,8 +231,8 @@ Write ONLY the post content, no hashtags or additional commentary. Aim for 140-1
         
         # Ensure reasonable length
         words = draft.split()
-        if len(words) > 180:
-            draft = " ".join(words[:175]) + "..."
+        # if len(words) > 180:
+        #     draft = " ".join(words[:175]) + "..."
         
         return draft
     
@@ -308,7 +295,8 @@ Example format:
   "Time management lessons from a packed calendar: applying load balancing to personal productivity"
 ]}}
 
-Return JSON:"""
+Return JSON:
+CRITICAL: Return ONLY valid JSON. No conversational text."""
 
             result = await self.llm_service.complete_json(
                 prompt=prompt,
@@ -388,7 +376,9 @@ Generate 3-5 relevant hashtags. Include:
 - 1 personal growth hashtag
 
 Return JSON:
-{{"hashtags": ["#Hashtag1", "#Hashtag2", ...]}}"""
+{{"hashtags": ["#Hashtag1", "#Hashtag2", ...]}}
+
+CRITICAL: Return ONLY valid JSON. No conversational text."""
 
             result = await self.llm_service.complete_json(
                 prompt=prompt,

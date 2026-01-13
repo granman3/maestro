@@ -1,20 +1,26 @@
 {
   "location": "Lehi, UT",
   "timezone": "America/Denver",
-  "calendar_ids": ["primary"],
+  "calendar_ids": [
+    "primary"
+  ],
   "exam_name": "Network+",
   "exam_date": null,
-  "event_keywords": ["Rust", "Network+", "Startups", "AI", "Machine Learning"],
+  "event_keywords": [
+    "Rust",
+    "Network+",
+    "Startups",
+    "AI",
+    "Machine Learning"
+  ],
   "state_retention_days": 7,
   "email_recipient": "",
-  
   "llm": {
     "model": "deepseek-reasoner",
     "temperature": 0.7,
-    "max_tokens": 2000,
+    "max_tokens": 8000,
     "timeout": 120
   },
-  
   "agents": {
     "weather": {
       "enabled": true,
@@ -36,46 +42,45 @@
     },
     "fitness": {
       "enabled": true,
-      "timeout": 45,
+      "timeout": 180,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "wgu": {
       "enabled": true,
-      "timeout": 45,
+      "timeout": 180,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "event_scout": {
       "enabled": true,
-      "timeout": 75,
+      "timeout": 180,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "spiritual": {
       "enabled": true,
-      "timeout": 105,
+      "timeout": 300,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "linguist": {
       "enabled": true,
-      "timeout": 45,
+      "timeout": 180,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "ghostwriter": {
       "enabled": true,
-      "timeout": 60,
+      "timeout": 180,
       "retry_count": 3,
       "retry_delay": 1.0
     },
     "news": {
       "enabled": true,
-      "timeout": 30,
+      "timeout": 60,
       "retry_count": 3,
       "retry_delay": 1.0
     }
   }
 }
-

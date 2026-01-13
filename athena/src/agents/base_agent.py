@@ -77,30 +77,50 @@ class BaseAgent(ABC):
         
         start_time = time.time()
         
-        try:
-            # Execute with timeout
-            result = await asyncio.wait_for(
-                self.execute(**kwargs),
-                timeout=self.timeout
-            )
-            
-            execution_time_ms = int((time.time() - start_time) * 1000)
-            result.execution_time_ms = execution_time_ms
-            
-            return result
-            
-        except asyncio.TimeoutError:
-            self.logger.error(f"Agent {self.name} timed out after {self.timeout}s")
-            return AgentOutput.timeout(self.name, self.timeout)
-            
-        except Exception as e:
-            execution_time_ms = int((time.time() - start_time) * 1000)
-            self.logger.error(f"Agent {self.name} failed: {e}")
-            return AgentOutput.error(
-                self.name,
-                str(e),
-                execution_time_ms=execution_time_ms
-            )
+        # Retry loop
+        retry_count = self.agent_config.retry_count
+        retry_delay = self.agent_config.retry_delay
+        
+        for attempt in range(retry_count + 1):
+            try:
+                # Execute with timeout
+                result = await asyncio.wait_for(
+                    self.execute(**kwargs),
+                    timeout=self.timeout
+                )
+                
+                execution_time_ms = int((time.time() - start_time) * 1000)
+                result.execution_time_ms = execution_time_ms
+                
+                return result
+                
+            except asyncio.TimeoutError:
+                # On timeout, we might want to retry or just fail immediately depending on preference.
+                # Here we treat timeout as a failure that uses up a retry attempt.
+                self.logger.warning(f"Agent {self.name} timed out (attempt {attempt + 1}/{retry_count + 1})")
+                if attempt < retry_count:
+                    await asyncio.sleep(retry_delay)
+                    continue
+                
+                return AgentOutput.timeout(self.name, self.timeout)
+                
+            except Exception as e:
+                self.logger.warning(f"Agent {self.name} failed (attempt {attempt + 1}/{retry_count + 1}): {e}")
+                
+                if attempt < retry_count:
+                    await asyncio.sleep(retry_delay)
+                    continue
+                
+                execution_time_ms = int((time.time() - start_time) * 1000)
+                return AgentOutput.error(
+                    self.name,
+                    str(e),
+                    execution_time_ms=execution_time_ms
+                )
+        
+        # Should not be reached given the returns above, but safe fallback
+        execution_time_ms = int((time.time() - start_time) * 1000)
+        return AgentOutput.error(self.name, "Max retries exceeded", execution_time_ms)
     
     @abstractmethod
     async def execute(self, **kwargs: Any) -> AgentOutput:
@@ -175,24 +195,6 @@ class BaseAgent(ABC):
             system_prompt=system_prompt,
             **kwargs
         )
-    
-    def load_prompt_template(self, template_name: str) -> str:
-        """
-        Load a prompt template from file.
-        
-        Args:
-            template_name: Name of the template (without .txt extension)
-        
-        Returns:
-            Template content as string
-        """
-        template_path = self.config.get_prompt_path(template_name)
-        
-        if template_path.exists():
-            return template_path.read_text(encoding="utf-8")
-        
-        self.logger.error(f"Prompt template not found: {template_path}")
-        return ""
     
     def format_prompt(self, template: str, **kwargs: Any) -> str:
         """

@@ -1,6 +1,7 @@
 """Scraper Service for Project Athena - Web scraping utilities."""
 
 import asyncio
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, date, timedelta
@@ -12,65 +13,11 @@ from bs4 import BeautifulSoup
 
 from ..utils.config import Config
 from ..utils.logger import get_logger
+from ..utils.helpers import get_cfm_week, load_cfm_schedule
 
 logger = get_logger(__name__)
 
-# Fallback Come, Follow Me schedule (2026 - Old Testament)
-# Old Testament 2026 starts December 29, 2025
-CFM_SCHEDULE_2026 = {
-    1: {"title": "Introduction to the Old Testament", "reference": "Introductory Materials"},
-    2: {"title": "Moses 1; Abraham 3", "reference": "Moses 1:39"},
-    3: {"title": "Genesis 1–2; Moses 2–3; Abraham 4–5", "reference": "Genesis 1:27"},
-    4: {"title": "Genesis 3–4; Moses 4–5", "reference": "Genesis 3:15"},
-    5: {"title": "Genesis 5; Moses 6", "reference": "Moses 6:59"},
-    6: {"title": "Moses 7", "reference": "Moses 7:18"},
-    7: {"title": "Genesis 6–11; Moses 8", "reference": "Genesis 6:22"},
-    8: {"title": "Genesis 12–17; Abraham 1–2", "reference": "Genesis 12:2"},
-    9: {"title": "Genesis 18–23", "reference": "Genesis 18:14"},
-    10: {"title": "Genesis 24–33", "reference": "Genesis 28:15"},
-    11: {"title": "Genesis 37–41", "reference": "Genesis 39:2"},
-    12: {"title": "Genesis 42–50", "reference": "Genesis 45:5"},
-    13: {"title": "Exodus 1–6", "reference": "Exodus 3:14"},
-    14: {"title": "Easter", "reference": "Isaiah 53:5"},
-    15: {"title": "Exodus 7–13", "reference": "Exodus 12:13"},
-    16: {"title": "Exodus 14–18", "reference": "Exodus 14:13"},
-    17: {"title": "Exodus 19–20; 24; 31–34", "reference": "Exodus 20:3"},
-    18: {"title": "Exodus 35–40; Leviticus 1; 4; 16; 19", "reference": "Leviticus 19:2"},
-    19: {"title": "Numbers 11–14; 20–24; 27", "reference": "Numbers 14:8"},
-    20: {"title": "Deuteronomy 6–8; 15; 18; 29–30; 34", "reference": "Deuteronomy 6:5"},
-    21: {"title": "Joshua 1–8; 23–24", "reference": "Joshua 1:9"},
-    22: {"title": "Judges 2–4; 6–8; 13–16", "reference": "Judges 6:12"},
-    23: {"title": "Ruth; 1 Samuel 1–7", "reference": "Ruth 1:16"},
-    24: {"title": "1 Samuel 8–10; 13; 15–16", "reference": "1 Samuel 16:7"},
-    25: {"title": "1 Samuel 17–18; 24–26; 2 Samuel 5–7", "reference": "1 Samuel 17:45"},
-    26: {"title": "2 Samuel 11–12; 1 Kings 3; 6–9; 11", "reference": "1 Kings 8:27"},
-    27: {"title": "1 Kings 12–13; 17–22", "reference": "1 Kings 18:39"},
-    28: {"title": "2 Kings 2–7", "reference": "2 Kings 5:14"},
-    29: {"title": "2 Kings 16–25", "reference": "2 Kings 23:25"},
-    30: {"title": "2 Chronicles 14–20; 26; 30", "reference": "2 Chronicles 20:15"},
-    31: {"title": "Ezra 1; 3–7; Nehemiah 2; 4–6; 8", "reference": "Nehemiah 8:8"},
-    32: {"title": "Esther", "reference": "Esther 4:14"},
-    33: {"title": "Job 1–3; 12–14; 19; 21–24; 38–40; 42", "reference": "Job 19:25"},
-    34: {"title": "Psalms 1–2; 8; 19–33; 40; 46", "reference": "Psalms 23:1"},
-    35: {"title": "Psalms 49–51; 61–66; 69–72; 77–78; 85–86", "reference": "Psalms 51:10"},
-    36: {"title": "Psalms 102–3; 110; 116–19; 127–28; 135–39; 146–50", "reference": "Psalms 119:105"},
-    37: {"title": "Proverbs 1–4; 15–16; 22; 31; Ecclesiastes 1–3; 11–12", "reference": "Proverbs 3:5"},
-    38: {"title": "Isaiah 1–12", "reference": "Isaiah 1:18"},
-    39: {"title": "Isaiah 13–14; 22; 24–30; 35", "reference": "Isaiah 29:14"},
-    40: {"title": "Isaiah 40–49", "reference": "Isaiah 40:31"},
-    41: {"title": "Isaiah 50–57", "reference": "Isaiah 53:5"},
-    42: {"title": "Isaiah 58–66", "reference": "Isaiah 58:6"},
-    43: {"title": "Jeremiah 1–3; 7; 16–18; 20", "reference": "Jeremiah 1:5"},
-    44: {"title": "Jeremiah 31–33; 36–38; Lamentations 1; 3", "reference": "Jeremiah 31:33"},
-    45: {"title": "Ezekiel 1–3; 33–34; 36–37; 47", "reference": "Ezekiel 36:26"},
-    46: {"title": "Daniel 1–7", "reference": "Daniel 2:44"},
-    47: {"title": "Hosea 1–6; 10–14; Joel", "reference": "Hosea 6:6"},
-    48: {"title": "Amos; Obadiah; Jonah", "reference": "Jonah 4:11"},
-    49: {"title": "Micah; Nahum; Habakkuk; Zephaniah", "reference": "Micah 6:8"},
-    50: {"title": "Haggai 1–2; Zechariah 1–4; 7–14", "reference": "Zechariah 4:6"},
-    51: {"title": "Malachi", "reference": "Malachi 3:10"},
-    52: {"title": "Christmas", "reference": "Isaiah 9:6"},
-}
+
 
 # Try to import pypdf, but make it optional
 try:
@@ -142,7 +89,6 @@ class ScraperService:
     SILICON_SLOPES_URL = "https://www.siliconslopes.com/events"
     UTAH_GEEK_EVENTS_URL = "https://www.utahgeekevents.com"
     MEETUP_BASE_URL = "https://www.meetup.com"
-    LINKEDIN_EVENTS_BASE_URL = "https://www.linkedin.com/events"
     LDS_CFM_URL = "https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng"
     
     def __init__(self, config: Config):
@@ -151,6 +97,7 @@ class ScraperService:
         self.timeout = aiohttp.ClientTimeout(total=30)
         # PDF path for fallback
         self.cfm_pdf_path = config.base_path / "2026_come_follow_me_for_home_and_church_old_testament.pdf"
+        self.cfm_schedule = load_cfm_schedule(config.data_path)
     
     async def _fetch_html(self, url: str) -> Optional[str]:
         """Fetch HTML content from URL."""
@@ -190,7 +137,9 @@ class ScraperService:
         
         # Try Luma discover/search pages, prioritizing Utah-specific URL
         search_urls = [
-            self.LUMA_UTAH_URL,  # Utah-specific discover page
+            "https://lu.ma/salt-lake-city",  # Requested Utah specific
+            "https://lu.ma/tech",            # Requested Tech specific
+            self.LUMA_UTAH_URL,              # Existing Utah discover
             f"{self.LUMA_BASE_URL}/discover",
             f"{self.LUMA_BASE_URL}/discover/events",
         ]
@@ -204,16 +153,22 @@ class ScraperService:
             try:
                 html = await self._fetch_html(url)
                 if html:
-                    parsed_events = self._parse_luma_events(html)
+                    # Try JSON parsing first (more reliable)
+                    parsed_events = self._parse_luma_json(html)
+                    
+                    # Fallback to HTML parsing if JSON failed
+                    if not parsed_events:
+                        parsed_events = self._parse_luma_events(html)
+                    
                     events.extend(parsed_events)
-                    await asyncio.sleep(1)  # Rate limiting
-                    if parsed_events:  # If we got results, don't try other URLs
-                        break
+                    
+                    # Rate limiting
+                    await asyncio.sleep(1)
             except Exception as e:
                 logger.debug(f"Error fetching Luma URL {url}: {e}")
                 continue
         
-        # Filter by keywords if provided
+        # Filter by keywords if provided (client-side filtering)
         if keywords and events:
             keywords_lower = [k.lower() for k in keywords]
             events = [
@@ -224,6 +179,71 @@ class ScraperService:
                 )
             ]
         
+        return events
+    
+    def _parse_luma_json(self, html: str) -> list[ScrapedEvent]:
+        """Parse Luma events from hydration JSON."""
+        events = []
+        try:
+            soup = BeautifulSoup(html, "lxml")
+            script = soup.find("script", id="__NEXT_DATA__", type="application/json")
+            if not script:
+                return []
+                
+            data = json.loads(script.get_text())
+            
+            # Navigate to events: props.pageProps.initialData.data.events
+            # Some pages use 'entries' instead of 'events'
+            initial_data = data.get("props", {}).get("pageProps", {}).get("initialData", {}).get("data", {})
+            event_list = initial_data.get("events") or initial_data.get("entries") or []
+            
+            for item in event_list:
+                # Structure might be flat or nested under 'event' key
+                event_data = item.get("event") or item
+                
+                # Extract basic fields
+                title = event_data.get("name")
+                if not title:
+                    continue
+                    
+                # Extract date
+                start_at = event_data.get("start_at")
+                event_date = None
+                if start_at:
+                    try:
+                        # ISO format: 2024-01-24T18:00:00.000Z
+                        event_date = datetime.fromisoformat(start_at.replace("Z", "+00:00"))
+                    except (ValueError, TypeError):
+                        pass
+                
+                # Extract location
+                geo = event_data.get("geo_address_info") or {}
+                location = geo.get("full_address") or geo.get("city")
+                
+                if not location:
+                     # Try nested location if different structure
+                     location = event_data.get("location_info", {}).get("address")
+                
+                # Extract slug/url
+                url_slug = event_data.get("url")
+                url = f"{self.LUMA_BASE_URL}/{url_slug}" if url_slug else None
+                
+                # Online check
+                is_online = event_data.get("location_type") == "online" or not location
+                
+                events.append(ScrapedEvent(
+                    title=title,
+                    date=event_date,
+                    location=location,
+                    description=event_data.get("description_mirror"), # Plain text description
+                    url=url,
+                    source="luma",
+                    is_online=is_online,
+                ))
+                
+        except Exception as e:
+            logger.debug(f"Error parsing Luma JSON: {e}")
+            
         return events
     
     def _parse_luma_events(self, html: str) -> list[ScrapedEvent]:
@@ -453,23 +473,11 @@ class ScraperService:
         Get current Come, Follow Me week number (1-52).
         Old Testament 2026 starts December 29, 2025 (week 1).
         """
-        today = date.today()
-        
-        # Old Testament 2026 starts December 29, 2025
-        cfm_start = date(2025, 12, 29)
-        
-        # Calculate weeks since CFM start
-        days_diff = (today - cfm_start).days
-        
-        if days_diff < 0:
-            # Before CFM 2026 started, return week 1
-            return 1
-        
-        # Calculate week number (1-52)
-        week_number = (days_diff // 7) + 1
-        
-        # Cap at 52 weeks
-        return min(week_number, 52)
+        """
+        Get current Come, Follow Me week number (1-52).
+        Old Testament 2026 starts December 29, 2025 (week 1).
+        """
+        return get_cfm_week()
     
     def _parse_cfm_lesson(self, html: str, week: int, url: str) -> Optional[ComeFollowMeLesson]:
         """
@@ -608,8 +616,8 @@ class ScraperService:
             
             # Get expected scripture reference from schedule as backup search
             expected_scripture = None
-            if week in CFM_SCHEDULE_2026:
-                expected_scripture = CFM_SCHEDULE_2026[week].get("reference", "")
+            if week in self.cfm_schedule:
+                expected_scripture = self.cfm_schedule[week].get("reference", "")
             
             title = None
             scripture_ref = None
@@ -724,7 +732,10 @@ class ScraperService:
     
     def _parse_date_text(self, text: str) -> Optional[datetime]:
         """Attempt to parse various date formats from text."""
-        # Common formats to try
+        # Clean the text
+        text = text.strip()
+        
+        # 1. Try strict parsing first with existing formats (clean exact matches)
         formats = [
             "%B %d, %Y",      # January 15, 2024
             "%b %d, %Y",      # Jan 15, 2024
@@ -734,18 +745,51 @@ class ScraperService:
             "%b %d",          # Jan 15
         ]
         
-        # Clean the text
-        text = text.strip()
-        
         for fmt in formats:
             try:
                 parsed = datetime.strptime(text, fmt)
-                # If no year, assume current year
                 if parsed.year == 1900:
                     parsed = parsed.replace(year=date.today().year)
                 return parsed
             except ValueError:
                 continue
+                
+        # 2. Try regex extraction for messier strings
+        # Look for: (DayName, )? Month Day(, Year)?
+        # e.g. "Tue, Jan 27" or "Jan 27 · 10:00 PM"
+        
+        # Regex for "Month Day" (e.g. Jan 27 or January 27)
+        # Matches: "Jan 27", "January 27", "Jan. 27"
+        date_pattern = re.search(
+             r'\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?', 
+             text, 
+             re.IGNORECASE
+        )
+        
+        if date_pattern:
+            try:
+                # Construct clean string from groups
+                month_str = date_pattern.group(1) # Jan
+                day_str = date_pattern.group(2)   # 27
+                year_str = date_pattern.group(3)  # 2024 or None
+                
+                clean_date_str = f"{month_str} {day_str}"
+                clean_fmt = "%b %d"
+                
+                if year_str:
+                    clean_date_str += f" {year_str}"
+                    clean_fmt += " %Y"
+                
+                # Parse extracted date
+                parsed = datetime.strptime(clean_date_str, clean_fmt)
+                
+                # Handle missing year
+                if not year_str or parsed.year == 1900:
+                    parsed = parsed.replace(year=date.today().year)
+                    
+                return parsed
+            except (ValueError, IndexError):
+                pass
         
         return None
     
@@ -938,92 +982,76 @@ class ScraperService:
         events = []
         soup = BeautifulSoup(html, "lxml")
         
-        # Utah Geek Events uses various structures - try multiple selectors
-        event_selectors = [
-            soup.find_all("div", class_=re.compile(r"event|card|listing|item", re.I)),
-            soup.find_all("article", class_=re.compile(r"event|card", re.I)),
-            soup.find_all("a", href=re.compile(r"/events/|event", re.I)),
-            soup.find_all("li", class_=re.compile(r"event|item", re.I)),
-        ]
+        # Structure is .services-wrapper containing h3 (title) and text nodes
+        cards = soup.find_all("div", class_="services-wrapper")
         
-        seen_urls = set()
-        
-        for selector_results in event_selectors:
-            for element in selector_results[:20]:  # Limit to 20 events
-                try:
-                    # Find container
-                    if element.name == "a":
-                        container = element.find_parent(["div", "article", "li"])
-                        if not container:
-                            container = element
-                    else:
-                        container = element
-                    
-                    # Extract title
-                    title_elem = container.find(["h2", "h3", "h4", "h5", "a", "span", "div"])
-                    if not title_elem:
-                        continue
-                    
-                    title = title_elem.get_text(strip=True)
-                    if not title or len(title) < 5:
-                        continue
-                    
-                    # Skip if it's a navigation item or header
-                    if any(skip in title.lower() for skip in ["home", "events", "login", "register", "donate"]):
-                        continue
-                    
-                    # Extract URL
-                    url = None
-                    link_elem = container.find("a", href=True)
-                    if link_elem:
-                        href = link_elem["href"]
-                        if href.startswith("http"):
-                            url = href
-                        elif href.startswith("/"):
-                            url = f"{self.UTAH_GEEK_EVENTS_URL}{href}"
-                    
-                    # Skip duplicates
-                    if url and url in seen_urls:
-                        continue
-                    if url:
-                        seen_urls.add(url)
-                    
-                    # Extract date
-                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
-                    event_date = None
-                    if date_elem:
-                        date_text = date_elem.get_text(strip=True)
-                        event_date = self._parse_date_text(date_text)
-                    
-                    # Extract location
-                    location_elem = container.find(class_=re.compile(r"location|venue|place", re.I))
-                    location = location_elem.get_text(strip=True) if location_elem else None
-                    
-                    # Extract description
-                    desc_elem = container.find(class_=re.compile(r"description|summary|details|excerpt", re.I))
-                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
-                    
-                    # Check if online
-                    is_online = bool(
-                        "online" in title.lower() or
-                        "virtual" in title.lower() or
-                        (location and "online" in location.lower()) or
-                        (description and ("zoom" in description.lower() or "webinar" in description.lower() or "virtual" in description.lower()))
-                    )
-                    
-                    events.append(ScrapedEvent(
-                        title=title,
-                        date=event_date,
-                        location=location,
-                        description=description,
-                        url=url,
-                        source="utah_geek_events",
-                        is_online=is_online,
-                    ))
-                    
-                except Exception as e:
-                    logger.debug(f"Error parsing Utah Geek Events element: {e}")
+        for card in cards:
+            try:
+                # Title is in h3
+                title_elem = card.find("h3")
+                if not title_elem:
                     continue
+                
+                title = title_elem.get_text(strip=True)
+                
+                # Get all text from the card to parse date and location
+                card_text = card.get_text("\n")
+                
+                # Parse Date: "Date: Saturday, August 16, 2025"
+                event_date = None
+                date_match = re.search(r"Date:\s*(.+)", card_text)
+                if date_match:
+                    date_text = date_match.group(1).strip()
+                    event_date = self._parse_date_text(date_text)
+                
+                # Parse Location: "Location: Neumont College..." or similar
+                # Using a loose search since layout varies
+                location = None
+                # Try finding "Location:" text
+                loc_match = re.search(r"Location:\s*(.+)", card_text)
+                if loc_match:
+                     location = loc_match.group(1).strip()
+                else:
+                     # Fallback: Check for common locations in text
+                     if "Neumont" in card_text:
+                         location = "Neumont College of Computer Science"
+                     elif "Online" in card_text or "Virtual" in card_text:
+                         location = "Online"
+
+                # Extract URL from title link or any link in card
+                url = None
+                link_elem = card.find("a", href=True)
+                if link_elem:
+                    href = link_elem["href"]
+                    if href.startswith("http"):
+                        url = href
+                    elif href.startswith("/"):
+                        url = f"{self.UTAH_GEEK_EVENTS_URL}{href}"
+                
+                # Description is everything else? Just grab the first paragraph that isn't date/loc
+                description = None
+                desc_elem = card.find("p")
+                if desc_elem:
+                    description = desc_elem.get_text(strip=True)
+
+                is_online = bool(
+                    "online" in title.lower() or
+                    "virtual" in title.lower() or
+                    (location and "online" in location.lower())
+                )
+                
+                events.append(ScrapedEvent(
+                    title=title,
+                    date=event_date,
+                    location=location,
+                    description=description,
+                    url=url,
+                    source="utah_geek_events",
+                    is_online=is_online,
+                ))
+            except Exception as e:
+                logger.debug(f"Error parsing Utah Geek Events card: {e}")
+                continue
         
         return events
     
@@ -1088,143 +1116,5 @@ class ScraperService:
             logger.error(f"Error extracting full lesson content: {e}")
             return None
     
-    async def scrape_linkedin_events(
-        self,
-        location: Optional[str] = None,
-        keywords: Optional[list[str]] = None,
-    ) -> list[ScrapedEvent]:
-        """
-        Scrape events from LinkedIn Events.
-        
-        Args:
-            location: Filter by location
-            keywords: Filter by keywords
-        
-        Returns:
-            List of ScrapedEvent objects
-        """
-        events = []
-        
-        if not keywords:
-            keywords = ["tech", "software", "networking"]
-        
-        # Build search query
-        query = "+".join(keywords[:3])
-        location_encoded = location.replace(" ", "+") if location else ""
-        
-        # LinkedIn Events search URL
-        search_url = f"{self.LINKEDIN_EVENTS_BASE_URL}/search/"
-        if query:
-            search_url += f"?keywords={query}"
-        if location_encoded:
-            search_url += f"&location={location_encoded}" if "?" in search_url else f"?location={location_encoded}"
-        
-        try:
-            html = await self._fetch_html(search_url)
-            if html:
-                events = self._parse_linkedin_events(html)
-        except Exception as e:
-            logger.error(f"Error fetching LinkedIn Events: {e}")
-        
-        # Filter by keywords if provided
-        if keywords and events:
-            keywords_lower = [k.lower() for k in keywords]
-            events = [
-                e for e in events
-                if any(
-                    kw in e.title.lower() or kw in (e.description or "").lower()
-                    for kw in keywords_lower
-                )
-            ]
-        
-        return events
-    
-    def _parse_linkedin_events(self, html: str) -> list[ScrapedEvent]:
-        """Parse LinkedIn Events from HTML."""
-        events = []
-        soup = BeautifulSoup(html, "lxml")
-        
-        # LinkedIn uses various class names - try multiple selectors
-        event_selectors = [
-            soup.find_all("div", class_=re.compile(r"event|card|result", re.I)),
-            soup.find_all("a", href=re.compile(r"/events/", re.I)),
-            soup.find_all("li", class_=re.compile(r"event|result", re.I)),
-        ]
-        
-        seen_urls = set()
-        
-        for selector_results in event_selectors:
-            for element in selector_results[:15]:  # Limit to 15 events
-                try:
-                    # Find container
-                    if element.name == "a":
-                        container = element.find_parent(["div", "li", "article"])
-                        if not container:
-                            container = element
-                    else:
-                        container = element
-                    
-                    # Extract title
-                    title_elem = container.find(["h3", "h4", "a", "span", "div"])
-                    if not title_elem:
-                        continue
-                    
-                    title = title_elem.get_text(strip=True)
-                    if not title or len(title) < 5:
-                        continue
-                    
-                    # Extract URL
-                    url = None
-                    link_elem = container.find("a", href=True)
-                    if link_elem:
-                        href = link_elem["href"]
-                        if href.startswith("http"):
-                            url = href
-                        elif href.startswith("/"):
-                            url = f"https://www.linkedin.com{href}"
-                    
-                    # Skip duplicates
-                    if url and url in seen_urls:
-                        continue
-                    if url:
-                        seen_urls.add(url)
-                    
-                    # Extract date
-                    date_elem = container.find(class_=re.compile(r"date|time|when", re.I))
-                    event_date = None
-                    if date_elem:
-                        date_text = date_elem.get_text(strip=True)
-                        event_date = self._parse_date_text(date_text)
-                    
-                    # Extract location
-                    location_elem = container.find(class_=re.compile(r"location|venue|place", re.I))
-                    location = location_elem.get_text(strip=True) if location_elem else None
-                    
-                    # Extract description
-                    desc_elem = container.find(class_=re.compile(r"description|summary|details", re.I))
-                    description = desc_elem.get_text(strip=True)[:500] if desc_elem else None
-                    
-                    # Check if online
-                    is_online = bool(
-                        "online" in title.lower() or
-                        "virtual" in title.lower() or
-                        (location and "online" in location.lower()) or
-                        (description and ("zoom" in description.lower() or "webinar" in description.lower() or "virtual" in description.lower()))
-                    )
-                    
-                    events.append(ScrapedEvent(
-                        title=title,
-                        date=event_date,
-                        location=location,
-                        description=description,
-                        url=url,
-                        source="linkedin",
-                        is_online=is_online,
-                    ))
-                    
-                except Exception as e:
-                    logger.debug(f"Error parsing LinkedIn event element: {e}")
-                    continue
-        
-        return events
+
 

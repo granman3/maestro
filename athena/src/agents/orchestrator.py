@@ -7,7 +7,7 @@ from typing import Any, Optional
 from .base_agent import BaseAgent
 from .weather_agent import WeatherAgent
 from .calendar_agent import CalendarAgent
-from .social_radar_agent import SocialRadarAgent
+from .calendar_agent import CalendarAgent
 from .fitness_agent import FitnessAgent
 from .wgu_agent import WGUAgent
 from .event_scout_agent import EventScoutAgent
@@ -85,11 +85,6 @@ class OrchestratorAgent(BaseAgent):
                 self.llm_service, 
                 self.oauth_manager
             )
-        elif agent_name == "social_radar":
-            agent = SocialRadarAgent(
-                self.config,
-                self.llm_service,
-            )
         elif agent_name == "fitness":
             agent = FitnessAgent(
                 self.config,
@@ -152,7 +147,6 @@ class OrchestratorAgent(BaseAgent):
             phase1_tasks = [
                 self._run_agent("weather"),
                 self._run_agent("calendar"),
-                self._run_agent("social_radar"),
                 self._run_agent("spiritual"),
                 self._run_agent("event_scout"),
             ]
@@ -295,7 +289,6 @@ class OrchestratorAgent(BaseAgent):
         email_data = {
             "weather": outputs.get("weather"),
             "calendar": outputs.get("calendar"),
-            "social_radar": outputs.get("social_radar"),
             "fitness": outputs.get("fitness"),
             "wgu": outputs.get("wgu"),
             "spiritual": outputs.get("spiritual"),

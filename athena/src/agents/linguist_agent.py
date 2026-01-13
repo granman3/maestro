@@ -300,7 +300,10 @@ Return JSON array:
     "example_english": "Example sentence in English"
   }},
   ...
-]"""
+  ...
+]
+
+CRITICAL: Return ONLY the raw JSON array. Do not wrap in markdown code blocks. Do not add any introduction or conclusion text. Just the JSON."""
 
         try:
             result = await self.llm_service.complete_json(

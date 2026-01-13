@@ -95,6 +95,7 @@ class LLMService:
         max_tokens: Optional[int] = None,
         retry_count: int = 3,
         retry_delay: float = 1.0,
+        response_format: Optional[dict[str, str]] = None,
     ) -> str:
         """
         Send a completion request to DeepSeek API.
@@ -105,7 +106,9 @@ class LLMService:
             temperature: Override default temperature
             max_tokens: Override default max tokens
             retry_count: Number of retries on failure
+            retry_count: Number of retries on failure
             retry_delay: Base delay between retries (exponential backoff)
+            response_format: Optional dict to enforce output format (e.g. {"type": "json_object"})
         
         Returns:
             LLM response text
@@ -127,6 +130,9 @@ class LLMService:
             "temperature": temperature or self.temperature,
             "max_tokens": max_tokens or self.max_tokens,
         }
+        
+        if response_format:
+            payload["response_format"] = response_format
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -351,21 +357,20 @@ class LLMService:
         Raises:
             ValueError: If response is not valid JSON
         """
-        # Add JSON instruction to system prompt
+        # Add JSON instruction to prompt (user message) - often more effective than system prompt
         json_instruction = (
-            "You must respond with valid JSON only. "
-            "Do not include any text before or after the JSON. "
-            "Do not use markdown code blocks."
+            "\n\nIMPORTANT: You must respond with valid JSON only. "
+            "Do not include any thinking, reasoning, or conversational text. "
+            "Do not wrap the JSON in markdown code blocks. "
+            "Just return the raw JSON object."
         )
         
-        if system_prompt:
-            full_system_prompt = f"{system_prompt}\n\n{json_instruction}"
-        else:
-            full_system_prompt = json_instruction
+        full_prompt = f"{prompt}{json_instruction}"
         
         response = await self.complete(
-            prompt=prompt,
-            system_prompt=full_system_prompt,
+            prompt=full_prompt,
+            system_prompt=system_prompt,  # Keep original system prompt
+            response_format={"type": "json_object"},
             **kwargs,
         )
         
@@ -389,80 +394,124 @@ class LLMService:
         original_response = response
         response = response.strip()
         
+        # Remove thinking tags if present (DeepSeek/Reasoning models)
+        response = re.sub(r'<think>.*?</think>', '', response, flags=re.DOTALL).strip()
+        
         # Early check for empty response
-        if not response or len(response) == 0:
+        if not response:
             error_msg = (
                 f"Could not parse JSON from response.\n"
-                f"Response length: 0 characters\n"
-                f"Parse attempts:\n  Empty response received from LLM\n"
-                f"Response preview (first 500 chars):\n(empty)"
+                f"Response length: 0 characters (after processsing)\n"
+                f"Original length: {len(original_response)}\n"
             )
-            logger.error("Empty response received from LLM, cannot parse JSON")
+            logger.error("Empty response received from LLM")
             raise ValueError(error_msg)
         
-        # Track parsing attempts for better error messages
         parse_attempts = []
         
-        # Try direct parse first
+        # Method 1: Try direct parse
         try:
             parsed = json.loads(response)
-            # If it's a list, wrap it in a dict to maintain return type
             if isinstance(parsed, list):
                 return {"items": parsed}
-            # If it's already a dict, return it
             if isinstance(parsed, dict):
                 return parsed
-            # For other types, wrap in a dict
             return {"value": parsed}
         except json.JSONDecodeError as e:
-            parse_attempts.append(f"Direct parse failed: {e.msg} at line {e.lineno}, col {e.colno}")
-            # Check if error suggests incomplete JSON (common at end of response)
-            if e.pos >= len(response) - 10:
-                parse_attempts.append("Response may be truncated (error near end)")
+            parse_attempts.append(f"Direct parse failed: {e.msg}")
         
-        # Try to extract JSON from markdown code block
-        json_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", response, re.DOTALL)
-        if json_match:
-            json_content = json_match.group(1).strip()
+        # Method 2: Extract from markdown code block
+        # Look for ```json ... ``` or just ``` ... ```
+        code_block_pattern = r"```(?:json)?\s*(.*?)\s*```"
+        matches = re.findall(code_block_pattern, response, re.DOTALL)
+        
+        for match in matches:
             try:
-                parsed = json.loads(json_content)
+                parsed = json.loads(match.strip())
                 if isinstance(parsed, list):
                     return {"items": parsed}
                 if isinstance(parsed, dict):
                     return parsed
                 return {"value": parsed}
-            except json.JSONDecodeError as e:
-                parse_attempts.append(f"Markdown code block parse failed: {e.msg} at line {e.lineno}, col {e.colno}")
+            except json.JSONDecodeError:
+                continue
         
-        # Try to find JSON by looking for the first { or [ and matching brackets
-        # This handles nested structures better than simple regex
-        # Find which bracket appears first
+        if matches:
+            parse_attempts.append("Markdown code block parse failed")
+            
+        # Method 3: Aggressive JSON extraction
+        # Find the first '{' or '[' and the last '}' or ']'
+        try:
+            # Find candidate start/end indices
+            stack = []
+            start_idx = -1
+            end_idx = -1
+            
+            for i, char in enumerate(response):
+                if char == '{' or char == '[':
+                    if not stack:
+                        start_idx = i
+                    stack.append(char)
+                elif char == '}' or char == ']':
+                    if stack:
+                        last = stack.pop()
+                        # Check matching pair
+                        if (last == '{' and char == '}') or (last == '[' and char == ']'):
+                            if not stack:
+                                end_idx = i
+                                # We found a complete top-level object/array. 
+                                # Try to parse it immediately to prioritize the first valid one.
+                                candidate = response[start_idx:end_idx+1]
+                                try:
+                                    parsed = json.loads(candidate)
+                                    if isinstance(parsed, list):
+                                        return {"items": parsed}
+                                    if isinstance(parsed, dict):
+                                        return parsed
+                                    return {"value": parsed}
+                                except json.JSONDecodeError:
+                                    # If this one fails, continue searching (e.g. nested structures might have confused us)
+                                    pass
+        except Exception as e:
+            parse_attempts.append(f"Extraction parse failed: {str(e)}")
+        
+        # Method 3: Find first JSON object or array
+        # Scans for the first { or [ and attempts to parse from there
+        
+        # Find start positions
         obj_start = response.find("{")
         arr_start = response.find("[")
         
-        # Determine which to try first (whichever appears first, or object if both at same position)
-        bracket_pairs = []
-        if obj_start != -1 and (arr_start == -1 or obj_start <= arr_start):
-            bracket_pairs.append(("{", "}", obj_start))
-        if arr_start != -1 and (obj_start == -1 or arr_start < obj_start):
-            bracket_pairs.append(("[", "]", arr_start))
+        start_idx = -1
+        start_char = ""
         
-        for start_char, end_char, start_idx in bracket_pairs:
-            # Find matching closing bracket
-            depth = 0
-            in_string = False
-            escape_next = False
+        if obj_start != -1 and (arr_start == -1 or obj_start <= arr_start):
+            start_idx = obj_start
+            start_char = "{"
+        elif arr_start != -1:
+            start_idx = arr_start
+            start_char = "["
+            
+        if start_idx != -1:
+            # We found a starting bracket. Now attempt to find the valid JSON structure.
+            # We'll rely on the JSON decoder to tell us where the object ends essentially,
+            # but standard json.loads expects eof. 
+            # So we can try to find the matching closing bracket by counting nesting.
+            
+            stack = []
             end_idx = -1
+            in_string = False
+            escape = False
             
             for i in range(start_idx, len(response)):
                 char = response[i]
                 
-                if escape_next:
-                    escape_next = False
+                if escape:
+                    escape = False
                     continue
                 
                 if char == "\\":
-                    escape_next = True
+                    escape = True
                     continue
                 
                 if char == '"':
@@ -470,68 +519,50 @@ class LLMService:
                     continue
                 
                 if not in_string:
-                    if char == start_char:
-                        depth += 1
-                    elif char == end_char:
-                        depth -= 1
-                        if depth == 0:
-                            # Found matching bracket
-                            end_idx = i
-                            break
+                    if char == '{' or char == '[':
+                        stack.append(char)
+                    elif char == '}' or char == ']':
+                        if not stack:
+                            # Unmatched closing bracket?
+                            continue
+                        
+                        last = stack.pop()
+                        # Verify matching pairs if we want to be strict, but mainly we just want empty stack
+                        if (last == '{' and char == '}') or (last == '[' and char == ']'):
+                            if not stack:
+                                # Found the end of the top-level object
+                                end_idx = i
+                                break
             
-            if end_idx > start_idx:
-                # Found matching bracket
-                json_str = response[start_idx:end_idx+1]
+            if end_idx != -1:
+                potential_json = response[start_idx : end_idx + 1]
                 try:
-                    parsed = json.loads(json_str)
+                    parsed = json.loads(potential_json)
                     if isinstance(parsed, list):
                         return {"items": parsed}
                     if isinstance(parsed, dict):
                         return parsed
                     return {"value": parsed}
                 except json.JSONDecodeError as e:
-                    parse_attempts.append(
-                        f"Bracket matching parse failed ({start_char}...{end_char}): "
-                        f"{e.msg} at line {e.lineno}, col {e.colno}"
-                    )
-                    # Log the extracted JSON for debugging
-                    logger.debug(f"Extracted JSON (failed to parse): {json_str[:500]}")
+                    parse_attempts.append(f"Extracted block parse failed: {e.msg}")
             else:
-                # No matching bracket found - likely incomplete/truncated
-                parse_attempts.append(
-                    f"Bracket matching failed: No matching {end_char} found for {start_char} at position {start_idx}. "
-                    f"Response may be truncated."
-                )
-                # Try to parse what we have anyway (might be recoverable)
-                if start_idx < len(response):
-                    json_str = response[start_idx:]
-                    try:
-                        # Try to parse with lenient mode (won't work, but gives better error)
-                        parsed = json.loads(json_str)
-                    except json.JSONDecodeError as e:
-                        # Check if we're close to valid JSON (e.g., just missing closing bracket)
-                        if e.pos >= len(json_str) - 5:
-                            # Try adding closing bracket
-                            if start_char == "[":
-                                try:
-                                    parsed = json.loads(json_str + "]")
-                                    if isinstance(parsed, list):
-                                        logger.warning("Recovered incomplete JSON array by adding closing bracket")
-                                        return {"items": parsed}
-                                except json.JSONDecodeError:
-                                    pass
-                            elif start_char == "{":
-                                try:
-                                    parsed = json.loads(json_str + "}")
-                                    if isinstance(parsed, dict):
-                                        logger.warning("Recovered incomplete JSON object by adding closing bracket")
-                                        return parsed
-                                except json.JSONDecodeError:
-                                    pass
-        
+                 parse_attempts.append("Could not find matching closing bracket")
+
+        # Method 4 (Last Resort): If we failed to find a clean block, try to parse from the first bracket to the end
+        # This handles cases where there might be trailing junk but no clear closing bracket structure found above
+        if start_idx != -1:
+             try:
+                # Try simple rawdecode which can sometimes handle trailing garbage if we are lucky? 
+                # Actually json.loads doesn't like trailing garbage.
+                # Let's try to parse the substring from start_idx
+                # This is likely to fail if there is trailing text, but worth a shot if Method 3 failed
+                pass 
+             except Exception:
+                 pass
+
         # Build comprehensive error message
         response_preview = original_response[:500] if len(original_response) > 500 else original_response
-        error_details = "\n  ".join(parse_attempts) if parse_attempts else "No parsing attempts made"
+        error_details = "\n  ".join(parse_attempts) if parse_attempts else "No valid JSON structure found"
         
         error_msg = (
             f"Could not parse JSON from response.\n"
@@ -547,24 +578,6 @@ class LLMService:
             logger.debug(f"Full response: {original_response}")
         
         raise ValueError(error_msg)
-    
-    def load_prompt_template(self, template_name: str) -> str:
-        """
-        Load a prompt template from file.
-        
-        Args:
-            template_name: Name of the template (without .txt extension)
-        
-        Returns:
-            Template content as string
-        """
-        template_path = self.config.get_prompt_path(template_name)
-        
-        if template_path.exists():
-            return template_path.read_text(encoding="utf-8")
-        
-        logger.error(f"Prompt template not found: {template_path}")
-        return ""
     
     @staticmethod
     def format_prompt(template: str, **kwargs: Any) -> str:

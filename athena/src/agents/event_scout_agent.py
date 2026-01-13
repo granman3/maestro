@@ -123,18 +123,7 @@ class EventScoutAgent(BaseAgent):
                 errors.append(f"Meetup: {e}")
                 self.logger.error(f"Meetup scrape failed: {e}")
             
-            # Scrape LinkedIn Events
-            try:
-                linkedin_events = await self.scraper_service.scrape_linkedin_events(
-                    location=self.location,
-                    keywords=self.keywords,
-                )
-                all_events.extend([
-                    self._convert_scraped_event(e) for e in linkedin_events
-                ])
-            except Exception as e:
-                errors.append(f"LinkedIn: {e}")
-                self.logger.error(f"LinkedIn Events scrape failed: {e}")
+
             
             # Scrape Utah Geek Events
             try:

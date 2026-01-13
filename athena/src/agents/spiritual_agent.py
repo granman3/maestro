@@ -1,6 +1,8 @@
 """Spiritual Agent for Project Athena."""
 
 import json
+import asyncio
+from pathlib import Path
 from datetime import date, timedelta
 from typing import Any, Optional
 
@@ -8,65 +10,16 @@ from .base_agent import BaseAgent
 from ..models.agent_output import AgentOutput
 from ..services.scraper_service import ScraperService, ComeFollowMeLesson
 from ..services.llm_service import LLMService
+# Added aiohttp for scripture API
+import aiohttp
+import re
 from ..utils.config import Config
 
 
-# Fallback Come, Follow Me schedule (2026 - Old Testament)
-# Old Testament 2026 starts December 29, 2025
-CFM_SCHEDULE_2026 = {
-    1: {"title": "Introduction to the Old Testament", "reference": "Introductory Materials"},
-    2: {"title": "Moses 1; Abraham 3", "reference": "Moses 1:39"},
-    3: {"title": "Genesis 1–2; Moses 2–3; Abraham 4–5", "reference": "Genesis 1:27"},
-    4: {"title": "Genesis 3–4; Moses 4–5", "reference": "Genesis 3:15"},
-    5: {"title": "Genesis 5; Moses 6", "reference": "Moses 6:59"},
-    6: {"title": "Moses 7", "reference": "Moses 7:18"},
-    7: {"title": "Genesis 6–11; Moses 8", "reference": "Genesis 6:22"},
-    8: {"title": "Genesis 12–17; Abraham 1–2", "reference": "Genesis 12:2"},
-    9: {"title": "Genesis 18–23", "reference": "Genesis 18:14"},
-    10: {"title": "Genesis 24–33", "reference": "Genesis 28:15"},
-    11: {"title": "Genesis 37–41", "reference": "Genesis 39:2"},
-    12: {"title": "Genesis 42–50", "reference": "Genesis 45:5"},
-    13: {"title": "Exodus 1–6", "reference": "Exodus 3:14"},
-    14: {"title": "Easter", "reference": "Isaiah 53:5"},
-    15: {"title": "Exodus 7–13", "reference": "Exodus 12:13"},
-    16: {"title": "Exodus 14–18", "reference": "Exodus 14:13"},
-    17: {"title": "Exodus 19–20; 24; 31–34", "reference": "Exodus 20:3"},
-    18: {"title": "Exodus 35–40; Leviticus 1; 4; 16; 19", "reference": "Leviticus 19:2"},
-    19: {"title": "Numbers 11–14; 20–24; 27", "reference": "Numbers 14:8"},
-    20: {"title": "Deuteronomy 6–8; 15; 18; 29–30; 34", "reference": "Deuteronomy 6:5"},
-    21: {"title": "Joshua 1–8; 23–24", "reference": "Joshua 1:9"},
-    22: {"title": "Judges 2–4; 6–8; 13–16", "reference": "Judges 6:12"},
-    23: {"title": "Ruth; 1 Samuel 1–7", "reference": "Ruth 1:16"},
-    24: {"title": "1 Samuel 8–10; 13; 15–16", "reference": "1 Samuel 16:7"},
-    25: {"title": "1 Samuel 17–18; 24–26; 2 Samuel 5–7", "reference": "1 Samuel 17:45"},
-    26: {"title": "2 Samuel 11–12; 1 Kings 3; 6–9; 11", "reference": "1 Kings 8:27"},
-    27: {"title": "1 Kings 12–13; 17–22", "reference": "1 Kings 18:39"},
-    28: {"title": "2 Kings 2–7", "reference": "2 Kings 5:14"},
-    29: {"title": "2 Kings 16–25", "reference": "2 Kings 23:25"},
-    30: {"title": "2 Chronicles 14–20; 26; 30", "reference": "2 Chronicles 20:15"},
-    31: {"title": "Ezra 1; 3–7; Nehemiah 2; 4–6; 8", "reference": "Nehemiah 8:8"},
-    32: {"title": "Esther", "reference": "Esther 4:14"},
-    33: {"title": "Job 1–3; 12–14; 19; 21–24; 38–40; 42", "reference": "Job 19:25"},
-    34: {"title": "Psalms 1–2; 8; 19–33; 40; 46", "reference": "Psalms 23:1"},
-    35: {"title": "Psalms 49–51; 61–66; 69–72; 77–78; 85–86", "reference": "Psalms 51:10"},
-    36: {"title": "Psalms 102–3; 110; 116–19; 127–28; 135–39; 146–50", "reference": "Psalms 119:105"},
-    37: {"title": "Proverbs 1–4; 15–16; 22; 31; Ecclesiastes 1–3; 11–12", "reference": "Proverbs 3:5"},
-    38: {"title": "Isaiah 1–12", "reference": "Isaiah 1:18"},
-    39: {"title": "Isaiah 13–14; 22; 24–30; 35", "reference": "Isaiah 29:14"},
-    40: {"title": "Isaiah 40–49", "reference": "Isaiah 40:31"},
-    41: {"title": "Isaiah 50–57", "reference": "Isaiah 53:5"},
-    42: {"title": "Isaiah 58–66", "reference": "Isaiah 58:6"},
-    43: {"title": "Jeremiah 1–3; 7; 16–18; 20", "reference": "Jeremiah 1:5"},
-    44: {"title": "Jeremiah 31–33; 36–38; Lamentations 1; 3", "reference": "Jeremiah 31:33"},
-    45: {"title": "Ezekiel 1–3; 33–34; 36–37; 47", "reference": "Ezekiel 36:26"},
-    46: {"title": "Daniel 1–7", "reference": "Daniel 2:44"},
-    47: {"title": "Hosea 1–6; 10–14; Joel", "reference": "Hosea 6:6"},
-    48: {"title": "Amos; Obadiah; Jonah", "reference": "Jonah 4:11"},
-    49: {"title": "Micah; Nahum; Habakkuk; Zephaniah", "reference": "Micah 6:8"},
-    50: {"title": "Haggai 1–2; Zechariah 1–4; 7–14", "reference": "Zechariah 4:6"},
-    51: {"title": "Malachi", "reference": "Malachi 3:10"},
-    52: {"title": "Christmas", "reference": "Isaiah 9:6"},
-}
+from ..utils.helpers import get_cfm_week, load_cfm_schedule
+
+
+
 
 
 class SpiritualAgent(BaseAgent):
@@ -98,6 +51,8 @@ class SpiritualAgent(BaseAgent):
         """
         super().__init__(config, llm_service)
         self.scraper_service = scraper_service or ScraperService(config)
+        self._scripture_cache = {}  # Simple in-memory cache
+        self.cfm_schedule = load_cfm_schedule(config.data_path)
     
     async def execute(self, **kwargs: Any) -> AgentOutput:
         """
@@ -130,6 +85,45 @@ class SpiritualAgent(BaseAgent):
             # Get scriptures for this chunk
             scriptures = await self._get_scriptures_for_chunk(chunk_data, lesson)
             
+            # --- NEW: Daily Scripture Reading ---
+            daily_scripture_ref = "No scripture assigned"
+            daily_scripture_text = ""
+            
+            if lesson and lesson.scripture_reference:
+                try:
+                    # 1. Parse all chapters for the week
+                    all_chapters = self._parse_scripture_chapters(lesson.scripture_reference)
+                    
+                    # 2. Get today's assigned chapter(s)
+                    todays_chapters = self._get_daily_scripture_assignment(all_chapters, day_of_week)
+                    
+                    if todays_chapters:
+                        daily_scripture_ref = "; ".join([f"{c['book']} {c['chapter']}" for c in todays_chapters])
+                        
+                        # 3. Fetch text for these chapters (Parallel)
+                        tasks = [self._fetch_scripture_text(c['book'], c['chapter']) for c in todays_chapters]
+                        results = await asyncio.gather(*tasks, return_exceptions=True)
+                        
+                        texts = []
+                        for i, result in enumerate(results):
+                            chap = todays_chapters[i]
+                            if isinstance(result, Exception):
+                                self.logger.error(f"Error fetching {chap['book']} {chap['chapter']}: {result}")
+                                continue
+                                
+                            if result:
+                                texts.append(f"**{chap['book']} {chap['chapter']}**\n{result}")
+                                
+                        daily_scripture_text = "\n\n".join(texts)
+                        
+                        # Fallback if text is empty but we have chapters
+                        if not daily_scripture_text and todays_chapters:
+                            daily_scripture_text = "Please read the assigned chapters in your scriptures."
+
+                except Exception as e:
+                    self.logger.error(f"Error fetching daily scripture: {e}")
+                    daily_scripture_text = "Could not fetch scripture text."
+
             # Build output with chunk data
             data = {
                 "week": current_week,
@@ -141,6 +135,9 @@ class SpiritualAgent(BaseAgent):
                 "progress": f"Chunk {chunk_data.get('index', 0) + 1} of {len(chunks)}",
                 "scripture_chapters": lesson.scripture_reference if lesson else None,
                 "summary": self._build_summary(lesson, scriptures[0] if scriptures else {}),
+                # New fields for daily scripture reading
+                "daily_scripture_ref": daily_scripture_ref,
+                "daily_scripture_text": daily_scripture_text,
                 # Keep backward compatibility
                 "highlight_paragraph": chunk_data.get("text", ""),
                 "scripture": scriptures[0] if scriptures else {},
@@ -163,28 +160,12 @@ class SpiritualAgent(BaseAgent):
         Get current Come, Follow Me week number (1-52).
         Old Testament 2026 starts December 29, 2025.
         """
-        today = date.today()
-        
-        # Old Testament 2026 starts December 29, 2025
-        cfm_start = date(2025, 12, 29)
-        
-        # Calculate weeks since CFM start
-        days_diff = (today - cfm_start).days
-        
-        if days_diff < 0:
-            # Before CFM 2026 started, return week 1
-            return 1
-        
-        # Calculate week number (1-52)
-        week_number = (days_diff // 7) + 1
-        
-        # Cap at 52 weeks
-        return min(week_number, 52)
+        return get_cfm_week()
     
     def _get_lesson_from_schedule(self, week: int) -> ComeFollowMeLesson:
         """Get lesson from static Old Testament 2026 schedule."""
-        if week in CFM_SCHEDULE_2026:
-            schedule = CFM_SCHEDULE_2026[week]
+        if week in self.cfm_schedule:
+            schedule = self.cfm_schedule[week]
             return ComeFollowMeLesson(
                 week=week,
                 title=schedule["title"],
@@ -202,29 +183,6 @@ class SpiritualAgent(BaseAgent):
             url="https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng",
         )
     
-    def _default_scripture(self, lesson: ComeFollowMeLesson) -> dict[str, Any]:
-        """Return default scripture when LLM fails."""
-        # Extract scripture chapters from the lesson reference
-        scripture_chapters = lesson.scripture_reference
-        
-        # Try to provide a more meaningful default by extracting a key verse reference
-        # For example, "Moses 1:39" becomes the reference, and we can suggest reading that verse
-        key_verse = scripture_chapters
-        if ":" in scripture_chapters:
-            # If it's already a verse reference, use it
-            key_verse = scripture_chapters.split(";")[0].strip()  # Take first verse if multiple
-        elif ";" in scripture_chapters:
-            # If multiple chapters, take the first one and suggest a key verse
-            first_chapter = scripture_chapters.split(";")[0].strip()
-            # Try to find a common key verse for that chapter
-            key_verse = f"{first_chapter}:1"  # Default to verse 1
-        
-        return {
-            "reference": key_verse,
-            "text": f"Read {scripture_chapters} and focus on {key_verse} as a key verse for this week's study.",
-            "application": f"As you study {scripture_chapters} this week, consider how the principles taught apply to your daily life. Look for ways to draw closer to God and follow His teachings.",
-            "chapters": scripture_chapters,  # Include the full chapter reference
-        }
     
     def _build_summary(
         self,
@@ -573,7 +531,7 @@ Return ONLY the JSON array, no other text."""
         """
         if not self.llm_service:
             # Fallback to default scripture
-            return [self._default_scripture(lesson)]
+            return []
         
         try:
             chunk_text = chunk.get("text", "")
@@ -626,7 +584,7 @@ Return ONLY the JSON array, no other text."""
                 scriptures = [result]
             else:
                 self.logger.warning("Unexpected LLM response format for scriptures, using fallback")
-                return [self._default_scripture(lesson)]
+                return []
             
             # Validate scriptures
             validated_scriptures = []
@@ -640,7 +598,7 @@ Return ONLY the JSON array, no other text."""
             
             if not validated_scriptures:
                 self.logger.warning("No valid scriptures generated, using fallback")
-                return [self._default_scripture(lesson)]
+                return []
             
             return validated_scriptures
             
@@ -661,10 +619,10 @@ Return ONLY the JSON array, no other text."""
                     f"Error getting scriptures for chunk: {type(e).__name__}: {error_msg[:200]}. "
                     f"Using fallback default scripture."
                 )
-            return [self._default_scripture(lesson)]
+            return []
         except Exception as e:
             self.logger.warning(f"Error getting scriptures for chunk: {type(e).__name__}: {e}. Using fallback.")
-            return [self._default_scripture(lesson)]
+            return []
     
     def _load_cached_chunks(self, week: int) -> Optional[list[dict[str, Any]]]:
         """
@@ -795,16 +753,188 @@ Return ONLY the JSON array, no other text."""
             if "spiritual" not in data["outputs"]:
                 data["outputs"]["spiritual"] = {"data": {}}
             
-            spiritual_data = data["outputs"]["spiritual"].get("data", {})
             spiritual_data["cached_week"] = week
             spiritual_data["cached_chunks"] = chunks
-            data["outputs"]["spiritual"]["data"] = spiritual_data
             
-            # Save updated state
             with open(state_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, default=str)
-            
+                json.dump(data, f, indent=2)
         except Exception as e:
-            self.logger.warning(f"Error saving cached chunks: {e}")
-            # Non-critical, continue without caching
+            self.logger.warning(f"Failed to save chunks to cache: {e}")
+
+    def _parse_scripture_chapters(self, reference_string: str) -> list[dict[str, Any]]:
+        """
+        Parse a scripture reference string into a list of chapters.
+        Example: "Genesis 1-2; Moses 2; Abraham 4-5" -> 
+        [
+          {'book': 'Genesis', 'chapter': '1'}, 
+          {'book': 'Genesis', 'chapter': '2'},
+          {'book': 'Moses', 'chapter': '2'},
+          ...
+        ]
+        """
+        chapters = []
+        # Split by semicolon to separate different book blocks
+        if not reference_string:
+            return []
+
+        # e.g. "Genesis 1-2; Moses 2" -> ["Genesis 1-2", " Moses 2"]
+        blocks = reference_string.split(';')
+        
+        for block in blocks:
+            block = block.strip()
+            if not block:
+                continue
+                
+            # Regex to separate Book Name from Chapter Range
+            # Pattern: (Book Name) (Range)
+            # Handles "1 Nephi", "Genesis", etc.
+            match = re.search(r"^((?:[1-4]\s)?[A-Za-z\s]+)\s+([0-9\-\u2013, :]+)$", block)
+            if not match:
+                # Could be single book/chapter like "Jacob 5"
+                # Or parsing failed. Simple fallback for common format.
+                parts = block.rsplit(' ', 1)
+                if len(parts) == 2:
+                    current_book = parts[0].strip()
+                    ranges = parts[1].strip()
+                else:
+                    continue
+            else:
+                current_book = match.group(1).strip()
+                ranges = match.group(2).strip()
+            
+            # Parse ranges: "1-2" or "1, 3" or "1–2"
+            # Normalize dashes
+            ranges = ranges.replace('\u2013', '-')
+            
+            range_parts = ranges.split(',')
+            for part in range_parts:
+                part = part.strip()
+                if '-' in part:
+                    try:
+                        # Handle basic range "1-5"
+                        if ':' not in part:
+                            start, end = map(int, part.split('-'))
+                            for i in range(start, end + 1):
+                                chapters.append({'book': current_book, 'chapter': str(i)})
+                        else:
+                             # Handle "1:1-5" -> just chapter 1
+                             chap = part.split(':')[0]
+                             chapters.append({'book': current_book, 'chapter': chap})
+                    except ValueError:
+                         pass
+                else:
+                    chap = part
+                    if ':' in chap:
+                        chap = chap.split(':')[0]
+                    chapters.append({'book': current_book, 'chapter': chap})
+                    
+        return chapters
+
+    def _get_daily_scripture_assignment(self, all_chapters: list[dict], day_index: int) -> list[dict]:
+        """
+        Distribute chapters across the week and return today's assignment.
+        day_index: 0=Monday, ... 6=Sunday
+        """
+        if not all_chapters:
+            return []
+            
+        total_chapters = len(all_chapters)
+        
+        # Determine number of chapters for this day
+        # Spread strategy:
+        # Create a schedule list of length 7
+        schedule = [[] for _ in range(7)]
+        
+        days_per_chap = 7 / total_chapters
+        for i, chap in enumerate(all_chapters):
+            start_day = int(i * days_per_chap)
+            end_day = int((i + 1) * days_per_chap)
+            
+            # Ensure last chapter covers the rest of the week
+            if i == total_chapters - 1:
+                end_day = 7
+            
+            for day in range(start_day, end_day):
+                if day < 7:
+                    schedule[day].append(chap)
+            
+        return schedule[day_index]
+
+    async def _fetch_scripture_text(self, book: str, chapter: str) -> Optional[str]:
+        """
+        Fetch scripture text from Open Scripture API.
+        """
+        volume_id = "oldtestament" # Default for 2026
+        
+        # normalize book id
+        book_id = self._normalize_book_id(book)
+        if not book_id:
+            return None
+            
+        # Refine volume ID based on book
+        if book_id in ["moses", "abraham", "josephsmith-history", "josephsmith-matthew", "articlesoffaith"]:
+             volume_id = "pearl" # Pearl of Great Price
+        elif book_id in ["1nephi", "2nephi", "jacob", "enos", "jarom", "omni", "wordsofmormon", "mosiah", "alma", "helaman", "3nephi", "4nephi", "mormon", "ether", "moroni"]:
+             volume_id = "bookofmormon"
+        elif book_id in ["matthew", "mark", "luke", "john", "acts", "romans", "1corinthians", "2corinthians", "galatians", "ephesians", "philippians", "colossians", "1thessalonians", "2thessalonians", "1timothy", "2timothy", "titus", "philemon", "hebrews", "james", "1peter", "2peter", "1john", "2john", "3john", "jude", "revelation"]:
+             volume_id = "newtestament"
+        elif book_id.startswith("dc") or book_id == "doctrineandcovenants":
+             volume_id = "dc-testament" 
+             
+        # Check cache
+        cache_key = f"{volume_id}:{book_id}:{chapter}"
+        if cache_key in self._scripture_cache:
+            return self._scripture_cache[cache_key]
+
+        url = f"https://openscriptureapi.org/api/scriptures/v1/lds/en/volume/{volume_id}/{book_id}/{chapter}"
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=10) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        # Extract text. API structure: chapter -> verses -> [list]
+                        if "chapter" in data and "verses" in data["chapter"]:
+                            verses = data["chapter"]["verses"]
+                            
+                            # Limit to 30 verses to avoid excessive output
+                            limit = 30
+                            original_count = len(verses)
+                            if len(verses) > limit:
+                                verses = verses[:limit]
+                            
+                            text_blocks = []
+                            # API might not return verse numbers, so use index
+                            for i, v in enumerate(verses, 1):
+                                text_blocks.append(f"{i}. {v.get('text')}")
+                            
+                            result = "\n".join(text_blocks)
+                            
+                            if original_count > limit:
+                                result += "\n\n... (reading truncated, see full chapter for more)"
+                            
+                            # Cache result
+                            self._scripture_cache[cache_key] = result
+                            return result
+                        return None
+                    else:
+                        self.logger.warning(f"Failed to fetch scripture (Status {response.status}): {url}")
+                        return None
+        except Exception as e:
+            self.logger.warning(f"Exception fetching scripture {book} {chapter}: {e}")
+            return None
+
+    def _normalize_book_id(self, book_name: str) -> str:
+        """Convert '1 Nephi' to '1nephi', 'Genesis' to 'genesis'."""
+        if not book_name:
+            return ""
+        
+        # Remove spaces, lowercase
+        normalized = book_name.lower().replace(" ", "")
+        
+        # Specific overrides/checks
+        if "psalm" in normalized:
+            normalized = "psalms"
+            
+        return normalized
 

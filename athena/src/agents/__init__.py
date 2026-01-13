@@ -3,7 +3,6 @@ from .base_agent import BaseAgent
 from .orchestrator import OrchestratorAgent
 from .weather_agent import WeatherAgent
 from .calendar_agent import CalendarAgent
-from .social_radar_agent import SocialRadarAgent
 from .fitness_agent import FitnessAgent
 from .wgu_agent import WGUAgent
 from .event_scout_agent import EventScoutAgent
@@ -16,7 +15,6 @@ __all__ = [
     "OrchestratorAgent",
     "WeatherAgent",
     "CalendarAgent",
-    "SocialRadarAgent",
     "FitnessAgent",
     "WGUAgent",
     "EventScoutAgent",

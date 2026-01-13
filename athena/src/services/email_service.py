@@ -9,10 +9,11 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Any, Optional
 
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import Environment, DictLoader, select_autoescape
 
 from ..utils.config import Config
 from ..utils.logger import get_logger
+from ..utils.templates import EMAIL_TEMPLATE
 
 logger = get_logger(__name__)
 
@@ -46,10 +47,9 @@ class EmailService:
         self.max_retries = config.email.retry_count
         self.retry_delays = config.email.retry_delays
         
-        # Initialize Jinja2 environment
-        templates_path = config.templates_path
+        # Initialize Jinja2 environment with embedded template
         self.jinja_env = Environment(
-            loader=FileSystemLoader(templates_path),
+            loader=DictLoader({"email_template.html": EMAIL_TEMPLATE}),
             autoescape=select_autoescape(["html", "xml"]),
         )
     
@@ -157,7 +157,7 @@ class EmailService:
             if spiritual.get("lesson"):
                 lesson = spiritual["lesson"]
                 lines.append(f"Come, Follow Me - Week {spiritual.get('week', 'N/A')}")
-                lines.append(f"{lesson.get('title', 'This week\'s lesson')}")
+                lines.append(lesson.get('title', "This week's lesson"))
                 lines.append("")
             if spiritual.get("chunk_text"):
                 lines.append("Today's Reading:")
@@ -167,6 +167,13 @@ class EmailService:
                 lines.append("Today's Reading:")
                 lines.append(spiritual["highlight_paragraph"])
                 lines.append("")
+            
+            # Daily Scripture Reading (New)
+            if spiritual.get("daily_scripture_text"):
+                lines.append(f"Daily Scripture: {spiritual.get('daily_scripture_ref', '')}")
+                lines.append(spiritual["daily_scripture_text"])
+                lines.append("")
+
             if spiritual.get("scriptures"):
                 for scripture in spiritual["scriptures"][:3]:
                     lines.append(f"{scripture.get('reference', 'Scripture')}")

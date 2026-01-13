@@ -118,7 +118,7 @@ class CalendarAgent(BaseAgent):
         try:
             # Build event list for LLM
             events_text = "\n".join([
-                f"- {e.summary} at {e.start.strftime('%Y-%m-%d %H:%M')} "
+                f"- {e.summary} on {e.start.strftime('%A %Y-%m-%d at %H:%M')} "
                 f"({e.duration_minutes()} min)"
                 f"{' [ALL DAY]' if e.is_all_day else ''}"
                 f"{' - ' + e.location if e.location else ''}"
@@ -170,9 +170,11 @@ Return a JSON array of the top 3 priorities with this structure:
                 if matching_event:
                     # Add date in YYYY-MM-DD format
                     priority["date"] = matching_event.start.strftime("%Y-%m-%d")
+                    priority["day_of_week"] = matching_event.start.strftime("%A")
                 else:
                     # If no match found, try to extract from reason or set to None
                     priority["date"] = None
+                    priority["day_of_week"] = None
             
             return priorities
                 
@@ -206,6 +208,7 @@ Return a JSON array of the top 3 priorities with this structure:
                 "urgency": "high" if event.start.date() == today else "medium",
                 "preparation_needed": "",
                 "date": event.start.strftime("%Y-%m-%d"),
+                "day_of_week": event.start.strftime("%A"),
             })
         
         return priorities

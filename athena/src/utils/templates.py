@@ -1,4 +1,6 @@
-<!DOCTYPE html>
+"""Template constants for Project Athena."""
+
+EMAIL_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -327,7 +329,16 @@
         </div>
         
         <!-- Schedule Section -->
-        {% if calendar and calendar.data %}
+        {% if calendar %}
+        {% if calendar.status == 'error' %}
+        <div class="section">
+            <div class="section-title">📅 Schedule</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load calendar data.<br>
+                <span style="font-size: 12px;">{{ calendar.error }}</span>
+            </div>
+        </div>
+        {% elif calendar.data %}
         <div class="section">
             <div class="section-title">📅 Schedule</div>
             <div class="section-content">
@@ -425,9 +436,19 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Weather Section -->
-        {% if weather and weather.data %}
+        {% if weather %}
+        {% if weather.status == 'error' %}
+        <div class="section">
+            <div class="section-title">🌤️ Weather</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load weather data.<br>
+                <span style="font-size: 12px;">{{ weather.error }}</span>
+            </div>
+        </div>
+        {% elif weather.data %}
         <div class="section">
             <div class="section-title">🌤️ Weather</div>
             <div class="section-content">
@@ -451,9 +472,19 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Fitness Section -->
-        {% if fitness and fitness.data %}
+        {% if fitness %}
+        {% if fitness.status == 'error' %}
+        <div class="section">
+            <div class="section-title">💪 Fitness</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load fitness data.<br>
+                <span style="font-size: 12px;">{{ fitness.error }}</span>
+            </div>
+        </div>
+        {% elif fitness.data %}
         <div class="section">
             <div class="section-title">💪 Fitness</div>
             <div class="section-content">
@@ -478,9 +509,19 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Learning Section -->
-        {% if wgu and wgu.data %}
+        {% if wgu %}
+        {% if wgu.status == 'error' %}
+        <div class="section">
+            <div class="section-title">📚 Learning</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load WGU data.<br>
+                <span style="font-size: 12px;">{{ wgu.error }}</span>
+            </div>
+        </div>
+        {% elif wgu.data %}
         <div class="section">
             <div class="section-title">📚 Learning</div>
             <div class="section-content">
@@ -524,15 +565,25 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Spiritual Section -->
-        {% if spiritual and spiritual.data %}
+        {% if spiritual %}
+        {% if spiritual.status == 'error' %}
+        <div class="section">
+            <div class="section-title">✨ Spiritual</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load spiritual content.<br>
+                <span style="font-size: 12px;">{{ spiritual.error }}</span>
+            </div>
+        </div>
+        {% elif spiritual.data %}
         <div class="section">
             <div class="section-title">✨ Spiritual</div>
             <div class="section-content">
                 <div class="card">
                     <div class="card-title">Come, Follow Me - Week {{ spiritual.data.week }}</div>
-                    <div style="margin-bottom: 8px;">{{ spiritual.data.lesson.title if spiritual.data.lesson else 'This week\'s lesson' }}</div>
+                    <div style="margin-bottom: 8px;">{{ spiritual.data.lesson.title if spiritual.data.lesson else "This week's lesson" }}</div>
                     {% if spiritual.data.progress %}
                     <div style="font-size: 12px; color: #666;">{{ spiritual.data.progress }}</div>
                     {% endif %}
@@ -547,6 +598,13 @@
                 <div style="margin-top: 12px; padding: 16px; background: #f8f9fc; border-radius: 8px; border-left: 4px solid #667eea;">
                     <div style="font-size: 12px; font-weight: 600; color: #667eea; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">Today's Reading</div>
                     <div style="line-height: 1.7; color: #333;">{{ spiritual.data.highlight_paragraph }}</div>
+                </div>
+                {% endif %}
+                
+                {% if spiritual.data.daily_scripture_text %}
+                <div style="margin-top: 12px; padding: 16px; background: #fff7ed; border-radius: 8px; border-left: 4px solid #ed8936;">
+                    <div style="font-size: 12px; font-weight: 600; color: #ed8936; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">📖 Daily Scripture: {{ spiritual.data.daily_scripture_ref }}</div>
+                    <div style="line-height: 1.7; color: #333; white-space: pre-wrap;">{{ spiritual.data.daily_scripture_text }}</div>
                 </div>
                 {% endif %}
                 
@@ -583,9 +641,19 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Events Section -->
-        {% if event_scout and event_scout.data and event_scout.data.events %}
+        {% if event_scout %}
+        {% if event_scout.status == 'error' %}
+        <div class="section">
+            <div class="section-title">🎯 Events</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load events.<br>
+                <span style="font-size: 12px;">{{ event_scout.error }}</span>
+            </div>
+        </div>
+        {% elif event_scout.data and event_scout.data.events %}
         <div class="section">
             <div class="section-title">🎯 Events</div>
             <div class="section-content">
@@ -604,6 +672,7 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- News Section -->
         {% if news and news.top_stories %}
@@ -620,7 +689,16 @@
         {% endif %}
         
         <!-- Italian Vocabulary Section -->
-        {% if linguist and linguist.data and linguist.data.vocabulary %}
+        {% if linguist %}
+        {% if linguist.status == 'error' %}
+        <div class="section">
+            <div class="section-title">🇮🇹 Italian Vocabulary</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to load vocabulary.<br>
+                <span style="font-size: 12px;">{{ linguist.error }}</span>
+            </div>
+        </div>
+        {% elif linguist.data and linguist.data.vocabulary %}
         <div class="section">
             <div class="section-title">🇮🇹 Italian Vocabulary</div>
             <div class="section-content">
@@ -650,9 +728,19 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- LinkedIn Draft Section -->
-        {% if ghostwriter and ghostwriter.data and ghostwriter.data.draft %}
+        {% if ghostwriter %}
+        {% if ghostwriter.status == 'error' %}
+        <div class="section">
+            <div class="section-title">💼 LinkedIn Draft</div>
+            <div class="alert" style="background: #fee2e2; border-left-color: #ef4444; margin-top: 0;">
+                <strong>Error:</strong> Failed to generate draft.<br>
+                <span style="font-size: 12px;">{{ ghostwriter.error }}</span>
+            </div>
+        </div>
+        {% elif ghostwriter.data and ghostwriter.data.draft %}
         <div class="section">
             <div class="section-title">💼 LinkedIn Draft</div>
             <div class="section-content">
@@ -684,11 +772,49 @@
             </div>
         </div>
         {% endif %}
+        {% endif %}
         
         <!-- Footer -->
         <div class="footer">
         </div>
     </div>
 </body>
-</html>
+</html>"""
 
+WEATHER_ANALYSIS_PROMPT = """You are analyzing weather conditions for fitness planning.
+
+Current Weather Data:
+- Location: {location}
+- Temperature: {temperature}°F (feels like {feels_like}°F)
+- Conditions: {description}
+- Precipitation chance: {precipitation_chance}%
+- Wind: {wind_speed} mph from {wind_direction}
+- Humidity: {humidity}%
+- Visibility: {visibility} miles
+- Cloud Cover: {clouds}%
+{alerts_section}
+
+Analyze these conditions and provide:
+1. A severity assessment (none, low, moderate, high)
+2. Impact on outdoor activities
+3. Specific recommendations for:
+   - Running/Jogging
+   - Cycling
+   - Walking
+   - Outdoor strength training
+
+Be concise and practical. Focus on safety first, then comfort.
+
+Respond in JSON format:
+{
+  "severity": "none|low|moderate|high",
+  "summary": "Brief overall assessment",
+  "outdoor_recommendation": "go|caution|avoid",
+  "activity_advice": {
+    "running": "advice",
+    "cycling": "advice",
+    "walking": "advice",
+    "outdoor_training": "advice"
+  },
+  "tips": ["tip1", "tip2"]
+}"""
