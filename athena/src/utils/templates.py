@@ -638,6 +638,23 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                     <div style="margin-top: 6px; color: #333;">{{ spiritual.data.scripture_chapters }}</div>
                 </div>
                 {% endif %}
+                
+                {% if spiritual.data.talks %}
+                <div class="card" style="margin-top: 12px;">
+                    <div class="card-title">General Conference Talks ({{ spiritual.data.topic }})</div>
+                    {% for talk in spiritual.data.talks %}
+                    <div style="margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #eee;">
+                        <div style="font-weight: 500;">
+                            <a href="{{ talk.url }}" style="color: #667eea; text-decoration: none;">{{ talk.title }}</a>
+                        </div>
+                        <div style="font-size: 13px; color: #666;">{{ talk.speaker }}</div>
+                    </div>
+                    {% endfor %}
+                    <div style="font-size: 12px; text-align: center; margin-top: 8px;">
+                        <a href="{{ spiritual.data.talk_search_url }}" style="color: #888; text-decoration: none;">More talks on this topic →</a>
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
         {% endif %}

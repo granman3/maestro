@@ -89,13 +89,22 @@ class LinguistAgent(BaseAgent):
                 new_word_count += self.REVIEW_WORDS_COUNT  # Fill in for missing random words
             
             # Generate new words
+            # Generate new words
+            new_words = []
             if self.llm_service:
-                try:
-                    new_words = await self._generate_vocabulary_llm(context, count=new_word_count)
-                except (ValueError, json.JSONDecodeError) as e:
-                    self.logger.warning(f"Failed to parse LLM response, using default vocabulary: {e}")
-                    default = self._default_vocabulary()
-                    new_words = default[:new_word_count]
+                # Retry loop for LLM generation (handling JSON errors)
+                for attempt in range(3):
+                    try:
+                        new_words = await self._generate_vocabulary_llm(context, count=new_word_count)
+                        break
+                    except (ValueError, json.JSONDecodeError) as e:
+                        self.logger.warning(
+                            f"Vocabulary generation failed (attempt {attempt + 1}/3): {e}"
+                        )
+                        if attempt == 2:  # Last attempt
+                            self.logger.error("All vocabulary generation attempts failed, using default.")
+                            default = self._default_vocabulary()
+                            new_words = default[:new_word_count]
             else:
                 default = self._default_vocabulary()
                 new_words = default[:new_word_count]
@@ -312,7 +321,7 @@ CRITICAL: Return ONLY the raw JSON array. Do not wrap in markdown code blocks. D
                     "You are an Italian language teacher. "
                     "Provide accurate vocabulary with natural example sentences."
                 ),
-                max_tokens=2000,
+                max_tokens=4000,
             )
             
             # Handle response format (LLMService wraps arrays in {"items": [...]})

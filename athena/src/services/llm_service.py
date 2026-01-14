@@ -247,7 +247,7 @@ class LLMService:
                                     
                                     # Check if reasoning looks like it contains the actual answer
                                     # (e.g., ends with structured text, contains key phrases)
-                                    if len(reasoning_stripped) > 100:
+                                    if len(reasoning_stripped) > 20:
                                         logger.warning(
                                             f"LLM returned empty content but has substantial reasoning_content "
                                             f"({len(reasoning_stripped)} chars). Using reasoning_content as fallback."
@@ -360,9 +360,9 @@ class LLMService:
         # Add JSON instruction to prompt (user message) - often more effective than system prompt
         json_instruction = (
             "\n\nIMPORTANT: You must respond with valid JSON only. "
-            "Do not include any thinking, reasoning, or conversational text. "
+            "If you generate internal thought or reasoning, ensure it is completely separated from the final JSON. "
             "Do not wrap the JSON in markdown code blocks. "
-            "Just return the raw JSON object."
+            "Just return the raw JSON object as the final output."
         )
         
         full_prompt = f"{prompt}{json_instruction}"

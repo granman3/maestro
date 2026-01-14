@@ -7,7 +7,7 @@ from typing import Any, Optional
 from .base_agent import BaseAgent
 from .weather_agent import WeatherAgent
 from .calendar_agent import CalendarAgent
-from .calendar_agent import CalendarAgent
+
 from .fitness_agent import FitnessAgent
 from .wgu_agent import WGUAgent
 from .event_scout_agent import EventScoutAgent

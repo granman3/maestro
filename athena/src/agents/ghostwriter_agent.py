@@ -214,7 +214,7 @@ EXAMPLE STRUCTURE (Do not copy, use as inspiration):
 "The news cycle today is a hallucinating LLM—unreliable and noisy. [Current Event Reference]. Meanwhile, I'm [Activity: e.g., deep in SQL optimization]. It hit me: we need 'referential integrity' for our minds just as much as our databases. [Insight]. How are you prompting your own brain today?"
 
 Requirements:
-- Length: Minimum 250 words. Do not be concise. Expand on your thoughts.
+- Length: 100-150 words. Be short, punchy, and concise.
 - Tone: Professional but edgy/modern.
 - NO hashtags in the output (handled separately).
 - NO "I hope you have a great day" fluff.
@@ -301,7 +301,7 @@ CRITICAL: Return ONLY valid JSON. No conversational text."""
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="Generate creative, specific LinkedIn post topic suggestions based on the provided input data. Each topic should offer a unique angle that would be engaging for software engineers.",
-                max_tokens=300,
+                max_tokens=1000,
             )
             
             topics = result.get("topics", [])
@@ -383,7 +383,7 @@ CRITICAL: Return ONLY valid JSON. No conversational text."""
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="Generate relevant, professional LinkedIn hashtags.",
-                max_tokens=100,
+                max_tokens=500,
             )
             
             hashtags = result.get("hashtags", [])

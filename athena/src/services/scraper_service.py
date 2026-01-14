@@ -1055,6 +1055,98 @@ class ScraperService:
         
         return events
     
+    async def scrape_general_conference_talks(self, year: int, month: int) -> list[dict[str, str]]:
+        """
+        Scrape a list of General Conference talks for a specific valid session (April (04) or October (10)).
+        
+        Args:
+            year: YYYY
+            month: 4 or 10
+            
+        Returns:
+            List of dicts with title, speaker, url, summary.
+        """
+        month_str = f"{month:02d}"
+        url = f"https://www.churchofjesuschrist.org/study/general-conference/{year}/{month_str}?lang=eng"
+        
+        try:
+            html = await self._fetch_html(url)
+            if not html:
+                return []
+                
+            return self._parse_conference_talks(html, url)
+        except Exception as e:
+            logger.error(f"Error scraping conference talks: {e}")
+            return []
+
+    def _parse_conference_talks(self, html: str, base_url: str) -> list[dict[str, str]]:
+        """Parse the General Conference list page."""
+        talks = []
+        soup = BeautifulSoup(html, "lxml")
+        
+        # Find all 'a' tags that link to a talk
+        links = soup.find_all("a", href=True)
+        seen_urls = set()
+        
+        for link in links:
+            href = link["href"]
+            
+            # Normalize URL
+            if href.startswith("/"):
+                full_url = f"https://www.churchofjesuschrist.org{href}"
+            else:
+                full_url = href
+                
+            # Strict Filter: Must match /study/general-conference/YYYY/MM/.+
+            # Use regex for robustness
+            # e.g. .../2024/10/12andersen
+            import re
+            if not re.search(r"/study/general-conference/\d{4}/\d{2}/.+", full_url):
+                continue
+            
+            # Exclude session summaries
+            if "session" in full_url.lower():
+                continue
+
+            if full_url in seen_urls:
+                continue
+                
+            seen_urls.add(full_url)
+            
+            # Extract Title and Speaker from text
+            lines = [t.strip() for t in link.stripped_strings if t.strip()]
+            if not lines:
+                continue
+                
+            speaker = "Unknown"
+            title = lines[0] 
+            
+            if len(lines) >= 2:
+                # Based on observation: Title is usually first, then Speaker.
+                # e.g. lines=["The Triumph of Hope", "Neil L. Andersen"]
+                title = lines[0]
+                speaker = lines[1]
+                
+                # Sanity check: if title is short and speaker is long, maybe swapped?
+                # But usually title is longer.
+                # If speaker contains "Elder" or "President", it's definitely speaker.
+                if any(x in title for x in ["Elder ", "President ", "Sister ", "Bishop "]) and not any(x in speaker for x in ["Elder ", "President ", "Sister ", "Bishop "]):
+                    # Swap
+                    title, speaker = speaker, title
+            
+            # If title is very long (>100 chars), truncate or ignore
+            if len(title) > 150:
+                continue
+
+            talks.append({
+                "title": title,
+                "speaker": speaker,
+                "url": full_url,
+                "summary": f"{title} by {speaker}"
+            })
+            
+        return talks
+
     async def get_lesson_full_content(self, lesson: ComeFollowMeLesson) -> Optional[str]:
         """
         Extract full lesson content from HTML.
@@ -1114,6 +1206,55 @@ class ScraperService:
             
         except Exception as e:
             logger.error(f"Error extracting full lesson content: {e}")
+            return None
+
+    async def scrape_scripture_text(self, url: str) -> Optional[str]:
+        """
+        Scrape scripture text from LDS.org.
+        
+        Args:
+            url: LDS.org scripture URL (e.g., .../ot/gen/1?lang=eng)
+            
+        Returns:
+            Text content of the chapter/verses.
+        """
+        try:
+            html = await self._fetch_html(url)
+            if not html:
+                return None
+            
+            soup = BeautifulSoup(html, "lxml")
+            
+            # LDS.org scriptures usually have verses in <p class="verse"> (approximate)
+            # Or just grab all text and clean it.
+            # Structure often: <p class="verse" id="p1"><span class="verse-number">1</span> ...</p>
+            
+            verses = []
+            
+            # Try specific verse selectors
+            verse_paragraphs = soup.find_all("p", class_=re.compile(r"verse|para", re.I))
+            if verse_paragraphs:
+                for p in verse_paragraphs:
+                    # Remove footnotes/superscripts if needed?
+                    # Simply get text
+                    text = p.get_text(separator=" ", strip=True)
+                    # Clean up multiple spaces
+                    text = re.sub(r'\s+', ' ', text)
+                    if text:
+                        verses.append(text)
+            
+            if verses:
+                return "\n".join(verses)
+                
+            # Fallback: Just get body text
+            content_div = soup.find("div", class_="body-block") or soup.find("div", class_="article-content")
+            if content_div:
+                return content_div.get_text(separator="\n", strip=True)
+                
+            return None
+            
+        except Exception as e:
+            logger.error(f"Error scraping scripture text from {url}: {e}")
             return None
     
 

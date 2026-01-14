@@ -368,7 +368,7 @@ CRITICAL: Return ONLY valid JSON. Do not include any conversational text like "H
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are filtering news for a software engineer. Select only directly relevant tech stories.",
-                max_tokens=200,
+                max_tokens=500,
             )
             
             indices = result.get("relevant_indices", [])
