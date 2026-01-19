@@ -348,23 +348,23 @@ class NewsService:
                 for i, s in enumerate(stories[:20])  # Limit input
             ])
             
-            prompt = f"""From these news headlines, identify which ones are relevant to:
+            prompt = f"""Analyze the following news headlines and identify those relevant to:
 - Software engineering
 - Technology industry
 - Startups and entrepreneurship
 - AI and machine learning
-- Industry trends that affect tech workers
 
 Headlines:
 {stories_text}
 
-Return JSON with the indices of relevant stories (1-based):
-{{"relevant_indices": [1, 5, 12, ...]}}
+Select ONLY stories that are clearly about technology, software, or the tech industry.
+Exclude general news, politics, and recipes (even if they mention 'Apple').
 
-Only include stories directly relevant to tech/software. Be selective.
+You must output a JSON object with a key "relevant_indices" containing a list of the 1-based indices of relevant stories.
+Example: {{ "relevant_indices": [1, 5, 12] }}
+"""
 
-CRITICAL: Return ONLY valid JSON. Do not include any conversational text like "Here are the stories..." or "I have found...". Just the JSON object."""
-
+            # Note: complete_json appends instructions to return valid JSON
             result = await self.llm_service.complete_json(
                 prompt=prompt,
                 system_prompt="You are filtering news for a software engineer. Select only directly relevant tech stories.",
@@ -381,7 +381,7 @@ CRITICAL: Return ONLY valid JSON. Do not include any conversational text like "H
             return tech_stories
             
         except Exception as e:
-            logger.error(f"LLM tech filtering failed: {e}")
+            logger.warning(f"LLM tech filtering failed (falling back to keywords): {e}")
             return self._keyword_filter_tech(stories, count)
     
     async def get_dual_output(self) -> dict[str, Any]:
