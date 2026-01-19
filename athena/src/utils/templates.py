@@ -581,15 +581,23 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
         <div class="section">
             <div class="section-title">✨ Spiritual</div>
             <div class="section-content">
-                <div class="card">
-                    <div class="card-title">Come, Follow Me - Week {{ spiritual.data.week }}</div>
-                    <div style="margin-bottom: 8px;">{{ spiritual.data.lesson.title if spiritual.data.lesson else "This week's lesson" }}</div>
+                {% if spiritual.data.is_weekend %}
+                <div style="padding: 16px; background: #f8f9fc; border-radius: 8px; text-align: center; color: #667eea; font-weight: 500;">
+                    Enjoy your Sabbath! 🙏
                 </div>
+                {% else %}
                 
                 {% if spiritual.data.daily_scripture_text %}
-                <div style="margin-top: 12px; padding: 16px; background: #fff7ed; border-radius: 8px; border-left: 4px solid #ed8936;">
-                    <div style="font-size: 12px; font-weight: 600; color: #ed8936; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">📖 Daily Scripture: {{ spiritual.data.daily_scripture_ref }}</div>
-                    <div style="line-height: 1.7; color: #333; white-space: pre-wrap;">{{ spiritual.data.daily_scripture_text }}</div>
+                <div style="background: #fff7ed; border-radius: 8px; border-left: 4px solid #ed8936; overflow: hidden;">
+                    <div style="padding: 12px 16px; background: rgba(237, 137, 54, 0.1); border-bottom: 1px solid rgba(237, 137, 54, 0.2);">
+                        <div style="font-size: 11px; font-weight: 600; color: #c05621; text-transform: uppercase; letter-spacing: 1px;">
+                            Come, Follow Me - Week {{ spiritual.data.week }}
+                        </div>
+                        <div style="font-size: 14px; font-weight: 700; color: #9c4221; margin-top: 4px;">
+                            📖 {{ spiritual.data.daily_scripture_ref }}
+                        </div>
+                    </div>
+                    <div style="padding: 16px; line-height: 1.7; color: #4a5568; white-space: pre-wrap; font-family: 'Georgia', serif;">{{ spiritual.data.daily_scripture_text }}</div>
                 </div>
                 {% endif %}
                 
@@ -605,6 +613,7 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                     </div>
                     {% endfor %}
                 </div>
+                {% endif %}
                 {% endif %}
             </div>
         </div>

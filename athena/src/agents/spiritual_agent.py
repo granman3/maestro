@@ -49,24 +49,28 @@ class SpiritualAgent(BaseAgent):
             today = date.today()
             day_of_week = today.weekday() # 0=Monday, 6=Sunday
 
-            # 1. Weekend Check
+            # 1. Get Requirements (Early load for weekend context)
+            current_week = get_cfm_week()
+            lesson = self._get_lesson_from_schedule(current_week)
+
+            # 2. Weekend Check
             if day_of_week > 4: # 5=Sat, 6=Sun
                 return AgentOutput.success(
                     agent_name=self.name,
                     data={
                         "output_text": "No scripture assignment for the weekend. Enjoy your Sabbath!",
-                        "is_weekend": True
+                        "is_weekend": True,
+                        "week": current_week,
+                        "lesson": lesson.to_dict(),
+                        "topic": "Sabbath",  # Context for UI
+                        "daily_scripture_text": "No specific assignment. Enjoy your Sabbath!"
                     }
                 )
 
-            # 2. Get Requirements
+            # 3. Daily Routine
             scripture_service = kwargs.get('scripture_service') or ScriptureService(self.config.data_path, self.scraper_service)
-            current_week = get_cfm_week()
-            lesson = self._get_lesson_from_schedule(current_week)
             
-            # Step B: Daily Routine
-            
-            # 1. Get Reference
+            # Get Reference
             daily_chunks = scripture_service.get_daily_chunks(current_week)
             today_chunk = daily_chunks[day_of_week] if day_of_week < len(daily_chunks) else "Review"
             
