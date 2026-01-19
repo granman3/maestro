@@ -1,9 +1,6 @@
 """Spiritual Agent for Project Athena."""
 
-import json
-import asyncio
-from pathlib import Path
-from datetime import date, timedelta
+from datetime import date
 from typing import Any, Optional
 
 from .base_agent import BaseAgent
@@ -11,27 +8,18 @@ from ..models.agent_output import AgentOutput
 from ..services.scraper_service import ScraperService, ComeFollowMeLesson
 from ..services.scripture_service import ScriptureService
 from ..services.llm_service import LLMService
-# Added aiohttp for scripture API
-import aiohttp
-import re
 from ..utils.config import Config
-
-
 from ..utils.helpers import get_cfm_week, load_cfm_schedule
-
-
-
-
 
 class SpiritualAgent(BaseAgent):
     """
     Spiritual Agent - Provides Come, Follow Me lessons and scriptures.
     
     Features:
-    - Current week's Come, Follow Me lesson
-    - Related scripture verse selection
-    - LDS.org scraping or fallback schedule
-    - LLM-enhanced scripture selection
+    1. Work Mon-Fri (Sat/Sun off)
+    2. Get Daily Scripture from ScriptureService
+    3. Use LLM to identify topic
+    4. Provide General Conference talk recommendations
     """
     
     name = "spiritual"
@@ -42,232 +30,160 @@ class SpiritualAgent(BaseAgent):
         llm_service: Optional[LLMService] = None,
         scraper_service: Optional[ScraperService] = None,
     ):
-        """
-        Initialize Spiritual Agent.
-        
-        Args:
-            config: Application configuration
-            llm_service: LLM service for scripture selection
-            scraper_service: Scraper service for LDS.org
-        """
         super().__init__(config, llm_service)
         self.scraper_service = scraper_service or ScraperService(config)
-        self._scripture_cache = {}  # Simple in-memory cache
         self.cfm_schedule = load_cfm_schedule(config.data_path)
+        self._topic_map: dict[str, str] = {}
     
     async def execute(self, **kwargs: Any) -> AgentOutput:
         """
-        Execute spiritual agent to get today's scripture Chunk and relevant General Conference talks.
+        Execute spiritual agent logic with Topic Grounding RAG pipeline.
         """
         try:
-            # Get current week
-            current_week = self._get_current_week()
+            # Step A: Initialization (Lazy Load Topics)
+            if not self._topic_map:
+                self.logger.info("Initializing Gospel Topics Index...")
+                self._topic_map = await self.scraper_service.scrape_gospel_topics_index()
+                self.logger.info(f"Loaded {len(self._topic_map)} topics.")
+
             today = date.today()
-            day_of_week = today.weekday() # 0=Monday
+            day_of_week = today.weekday() # 0=Monday, 6=Sunday
 
-            # 1. Get Daily Scripture Assignment (Simple Section)
-            scripture_service = kwargs.get('scripture_service')
-            if not scripture_service:
-                scripture_service = ScriptureService(self.config.data_path)
+            # 1. Weekend Check
+            if day_of_week > 4: # 5=Sat, 6=Sun
+                return AgentOutput.success(
+                    agent_name=self.name,
+                    data={
+                        "output_text": "No scripture assignment for the weekend. Enjoy your Sabbath!",
+                        "is_weekend": True
+                    }
+                )
 
-            daily_assignments = scripture_service.get_daily_chunks(current_week)
-            # Ensure we don't index out of bounds
-            todays_assignment = daily_assignments[day_of_week] if day_of_week < len(daily_assignments) else "Review and Ponder"
-
-            # 2. Get 3 relevant General Conference Talks
-            # First, determine the topic from the scripture
-            topic_data = await self._analyze_scripture_topic(todays_assignment)
-            topic = topic_data.get("topic", "Faith")
-            
-            # Search/Filter talks
-            talks = await self._get_relevant_talks(topic, limit=3)
-
-            # 3. Get generic Come Follow Me info for context (Optional, but good for metadata)
+            # 2. Get Requirements
+            scripture_service = kwargs.get('scripture_service') or ScriptureService(self.config.data_path, self.scraper_service)
+            current_week = get_cfm_week()
             lesson = self._get_lesson_from_schedule(current_week)
+            
+            # Step B: Daily Routine
+            
+            # 1. Get Reference
+            daily_chunks = scripture_service.get_daily_chunks(current_week)
+            today_chunk = daily_chunks[day_of_week] if day_of_week < len(daily_chunks) else "Review"
+            
+            if not today_chunk or today_chunk == "Review previous readings":
+                 scripture_text = "Review this week's readings."
+                 # If reviewing, maybe pick a random topic or default?
+                 # Let's fallback to "Faith" or similar if we can't classify text.
+                 topic_name = "Faith"
+                 topic_url = self._topic_map.get("Faith")
+            else:
+                 # 2. Fetch Text
+                 scripture_text = await scripture_service.get_scripture_text(today_chunk)
+                 
+                 # 3. Classify (The "Brain")
+                 topic_name = await self._classify_scripture_to_topic(scripture_text, list(self._topic_map.keys()))
+                 topic_url = self._topic_map.get(topic_name)
 
-            # Build data payload
-            # Build data payload
+            # 4. Retrieve Talks
+            talks = []
+            if topic_url:
+                talks = await self.scraper_service.scrape_talks_by_topic_url(topic_url, limit=3)
+            else:
+                # Fallback if topic not found in map (should be rare if LLM uses provided list)
+                self.logger.warning(f"Topic '{topic_name}' not found in map.")
+                # Try a default
+                default_url = self._topic_map.get("Faith")
+                if default_url:
+                    talks = await self.scraper_service.scrape_talks_by_topic_url(default_url, limit=3)
+
+            # 5. Output
+            output_text = self._format_output(today_chunk, scripture_text, topic_name, talks)
+            
             data = {
                 "week": current_week,
-                "lesson": {
-                    "title": lesson.title,
-                    "summary": lesson.summary
-                },
-                "daily_scripture_ref": todays_assignment,
+                "lesson": lesson.to_dict(),
+                "daily_scripture_ref": today_chunk,
                 "daily_scripture_text": scripture_text,
-                "topic": topic,
+                "topic": topic_name,
                 "talks": talks,
-                "talk_search_url": f"https://www.churchofjesuschrist.org/search?q={topic}&lang=eng&type=talk"
+                "output_text": output_text
             }
-            
-            # 1.5 Get Scripture Text
-            # We already have the assignment string (e.g. "Genesis 1")
-            # Now fetch the text
-            scripture_text = await scripture_service.get_scripture_text(todays_assignment)
-            
-            # Format text for daily brief (Markdown)
-            # Section 1: Scripture
-            scripture_section = f"**Scripture of the Day:** {todays_assignment}\n\n{scripture_text}"
-            
-            # Section 2: Talks
-            talks_section = f"**General Conference Talks on '{topic}':**\n"
-            for talk in talks:
-                talks_section += f"- [{talk['title']}]({talk['url']}) by {talk['speaker']}\n"
-            
-            if not talks:
-                talks_section += f"_No specific talks found. [Search '{topic}' on LDS.org]({data['talk_search_url']})_"
-
-            output_text = f"{scripture_section}\n\n{talks_section}"
-            
-            data["output_text"] = output_text
 
             return AgentOutput.success(
                 agent_name=self.name,
-                data=data,
+                data=data
             )
             
         except Exception as e:
             self.logger.error(f"Spiritual agent failed: {e}")
             return AgentOutput.error(
                 agent_name=self.name,
-                error=str(e),
+                error=str(e)
             )
 
-    async def _analyze_scripture_topic(self, scripture_ref: str) -> dict:
-        """Analyze scripture to find the core principle/topic."""
+    async def _classify_scripture_to_topic(self, text: str, topic_list: list[str]) -> str:
+        """
+        Uses LLM to match scripture text to a single topic from the official list.
+        """
         if not self.llm_service:
-            return {"topic": "Jesus Christ"}
+            return "Faith"
+            
+        # Optimization: Only send a subset of topics if the list is huge?
+        # The list might be 100+ items. Sending all might be fine for context window, but let's try.
+        # DeepSeek has 128k context, so list of strings is negligible.
+        
+        topics_str = ", ".join(topic_list)
+        
+        # Truncate text to avoid token limits if very long
+        prompt = f"""
+        Read these scripture verses:
+        "{text[:2000]}"
 
+        Here is a list of valid Gospel Topics:
+        [{topics_str}]
+
+        Task: Select the SINGLE topic from the provided list that is most central to these verses.
+        Return JSON {{ "topic": "Exact Topic Name From List" }}
+        """
         try:
-            prompt = f"""Identify the single most important spiritual topic or principle in this scripture reference: "{scripture_ref}".
-            Examples: Faith, Prayer, Repentance, Service, Charity.
+            result = await self.llm_service.complete_json(prompt, temperature=0.1, max_tokens=100)
+            selected_topic = result.get("topic", "Faith").strip()
             
-            Return JSON:
-            {{ "topic": "Single Word Topic" }}"""
-            
-            result = await self.llm_service.complete_json(prompt, temperature=0.3, max_tokens=500)
-            topic = result.get("topic", "Gospel")
-            return {"topic": topic}
+            # Validation: Ensure it exists in our list (fuzzy match could handle minor hallucinations)
+            if selected_topic not in topic_list:
+                # Try simple normalization or fallback
+                for t in topic_list:
+                    if t.lower() == selected_topic.lower():
+                        return t
+                return "Faith" # Default if LLM hallucinates a non-existent topic
+                
+            return selected_topic
         except Exception as e:
-            self.logger.warning(f"LLM Topic extraction failed: {e}")
-            return {"topic": "Gospel"}
+            self.logger.warning(f"Topic classification failed: {e}")
+            return "Jesus Christ"
 
-    async def _get_relevant_talks(self, topic: str, limit: int = 3) -> list[dict[str, str]]:
-        """
-        Find relevant General Conference talks for the topic using a local corpus match.
-        """
-        # 1. Get Corpus
-        talks = await self._get_talk_corpus()
-        if not talks:
-            return []
-
-        # 2. Filter talks by topic (Simple Keyword Match)
-        # We look for the topic in the title or summary/speaker? Title is best signal.
-        relevant_talks = [t for t in talks if topic.lower() in t['title'].lower()]
+    def _format_output(self, reference, text, topic, talks):
+        """Creates the email content block."""
+        # Section 1: Daily Scripture
+        section_1 = f"## \U0001F4D6 Daily Scripture: {reference}\n\n_{text}_\n"
         
-        # If we have enough, great. If not, try a broader search or LLM selection on a subset.
-        if len(relevant_talks) < limit:
-            # Fallback: Just random ones? Or rely on LLM to pick "closest" from a sample?
-            # Let's try LLM selection if we have few results.
-            # Sample 20 random talks to check relevance if keyword failed
-            import random
-            sample_candidates = random.sample(talks, min(len(talks), 20))
-            
-            candidates_str = "\n".join([f"{i}. {t['title']} ({t['speaker']})" for i, t in enumerate(sample_candidates)])
-            
-            prompt = f"""Topic: "{topic}"
-            Which of the following talks are most relevant to this topic?
-            {candidates_str}
-            
-            Return the IDs (indices) of up to {limit - len(relevant_talks)} talks as a JSON list of integers.
-            Example: [0, 5]
-            """
-            try:
-                if self.llm_service:
-                    result = await self.llm_service.complete_json(prompt, temperature=0.1)
-                    if isinstance(result, list):
-                         for idx in result:
-                             if isinstance(idx, int) and 0 <= idx < len(sample_candidates):
-                                 relevant_talks.append(sample_candidates[idx])
-            except Exception:
-                pass
-
-        # Removes duplicates
-        unique_talks = []
-        seen = set()
-        for t in relevant_talks:
-            if t['url'] not in seen:
-                unique_talks.append(t)
-                seen.add(t['url'])
-                
-        # Scramble/Randomize if we have many, to show variety? or Sort?
-        # If strict match, keep them.
+        # Section 2: General Conference
+        section_2 = f"## \U0001F399 General Conference Talks ({topic})\n\n"
         
-        # If still 0, grab random ones
-        if not unique_talks:
-            import random
-            unique_talks = random.sample(talks, min(len(talks), limit))
-
-        return unique_talks[:limit]
-
-    async def _get_talk_corpus(self) -> list[dict[str, str]]:
-        """Get recent General Conference talks (last 2 years), caching them in memory."""
-        # Simple memory cache if agent instance persists
-        if hasattr(self, "_talk_cache") and self._talk_cache:
-            return self._talk_cache
-
-        # Determine recent sessions
-        today = date.today()
-        year = today.year
-        month = today.month
-        
-        sessions = []
-        
-        # Logic: Get last 4 available conferences (2 years)
-        # Iterate backwards
-        check_year = year
-        check_month = 10 if month >= 10 else 4
-        
-        # Adjust start if we are effectively before April
-        if month < 4:
-            check_year = year - 1
-            check_month = 10
+        if talks:
+            for t in talks:
+                # Expected keys from scraper: title, url, speaker
+                title = t.get('title', 'Talk')
+                url = t.get('url', '#')
+                speaker = t.get('speaker', 'Unknown')
+                section_2 += f"- [{title}]({url}) - {speaker}\n"
+        else:
+            section_2 += "No talks found for this topic.\n"
             
-        count = 0
-        while count < 4:
-            sessions.append((check_year, check_month))
-            # Move back
-            if check_month == 10:
-                check_month = 4
-            else:
-                check_month = 10
-                check_year -= 1
-            count += 1
-            
-        all_talks = []
-        for y, m in sessions:
-            try:
-                # We assume scraper service has this method
-                talks = await self.scraper_service.scrape_general_conference_talks(y, m)
-                all_talks.extend(talks)
-            except Exception as e:
-                self.logger.warning(f"Failed to scrape talks for {y}/{m}: {e}")
-                
-        # Cache if successful
-        if all_talks:
-            self._talk_cache = all_talks
-            
-        return all_talks
-    
-    def _get_current_week(self) -> int:
-        """
-        Get current Come, Follow Me week number (1-52).
-        Old Testament 2026 starts December 29, 2025.
-        """
-        return get_cfm_week()
-    
+        return f"{section_1}\n{section_2}"
+
     def _get_lesson_from_schedule(self, week: int) -> ComeFollowMeLesson:
-        """Get lesson from static Old Testament 2026 schedule."""
+        """Get lesson from static schedule."""
         if week in self.cfm_schedule:
             schedule = self.cfm_schedule[week]
             return ComeFollowMeLesson(
@@ -277,25 +193,10 @@ class SpiritualAgent(BaseAgent):
                 summary=f"This week's reading: {schedule['title']} - {schedule['reference']}",
                 url="https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng",
             )
-        
-        # Generic fallback
         return ComeFollowMeLesson(
             week=week,
-            title=f"Come, Follow Me - Week {week}",
-            scripture_reference="See churchofjesuschrist.org",
-            summary="Check the official Come, Follow Me manual for this week's lesson",
-            url="https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng",
-        )
-    
-    
-    def _build_summary(
-        self,
-        lesson: ComeFollowMeLesson,
-        scripture: dict[str, Any]
-    ) -> str:
-        """Build a human-readable summary."""
-        scripture_ref = scripture.get('reference', lesson.scripture_reference) if scripture else lesson.scripture_reference
-        return (
-            f"This week (Week {lesson.week}): {lesson.title}. "
-            f"Scripture focus: {scripture_ref}"
+            title=f"Week {week}",
+            scripture_reference="Unknown",
+            summary="Check online",
+            url="https://www.churchofjesuschrist.org"
         )

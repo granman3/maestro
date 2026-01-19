@@ -584,58 +584,12 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                 <div class="card">
                     <div class="card-title">Come, Follow Me - Week {{ spiritual.data.week }}</div>
                     <div style="margin-bottom: 8px;">{{ spiritual.data.lesson.title if spiritual.data.lesson else "This week's lesson" }}</div>
-                    {% if spiritual.data.progress %}
-                    <div style="font-size: 12px; color: #666;">{{ spiritual.data.progress }}</div>
-                    {% endif %}
                 </div>
-                
-                {% if spiritual.data.chunk_text %}
-                <div style="margin-top: 12px; padding: 16px; background: #f8f9fc; border-radius: 8px; border-left: 4px solid #667eea;">
-                    <div style="font-size: 12px; font-weight: 600; color: #667eea; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">Today's Reading</div>
-                    <div style="line-height: 1.7; color: #333;">{{ spiritual.data.chunk_text }}</div>
-                </div>
-                {% elif spiritual.data.highlight_paragraph %}
-                <div style="margin-top: 12px; padding: 16px; background: #f8f9fc; border-radius: 8px; border-left: 4px solid #667eea;">
-                    <div style="font-size: 12px; font-weight: 600; color: #667eea; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">Today's Reading</div>
-                    <div style="line-height: 1.7; color: #333;">{{ spiritual.data.highlight_paragraph }}</div>
-                </div>
-                {% endif %}
                 
                 {% if spiritual.data.daily_scripture_text %}
                 <div style="margin-top: 12px; padding: 16px; background: #fff7ed; border-radius: 8px; border-left: 4px solid #ed8936;">
                     <div style="font-size: 12px; font-weight: 600; color: #ed8936; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">📖 Daily Scripture: {{ spiritual.data.daily_scripture_ref }}</div>
                     <div style="line-height: 1.7; color: #333; white-space: pre-wrap;">{{ spiritual.data.daily_scripture_text }}</div>
-                </div>
-                {% endif %}
-                
-                {% if spiritual.data.scriptures %}
-                {% for scripture in spiritual.data.scriptures[:3] %}
-                <div style="margin-top: 12px; padding: 12px; background: #f0f7ff; border-radius: 8px;">
-                    <div style="font-weight: 600; color: #667eea;">{{ scripture.reference }}</div>
-                    {% if scripture.text and scripture.text|length > 50 %}
-                    <div style="font-style: italic; margin: 8px 0; color: #333;">"{{ scripture.text }}"</div>
-                    {% endif %}
-                    {% if scripture.application %}
-                    <div style="font-size: 13px; color: #666; margin-top: 6px;">{{ scripture.application }}</div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-                {% elif spiritual.data.scripture %}
-                <div style="margin-top: 12px; padding: 12px; background: #f0f7ff; border-radius: 8px;">
-                    <div style="font-weight: 600; color: #667eea;">{{ spiritual.data.scripture.reference }}</div>
-                    {% if spiritual.data.scripture.text and spiritual.data.scripture.text|length > 50 %}
-                    <div style="font-style: italic; margin: 8px 0; color: #333;">"{{ spiritual.data.scripture.text }}"</div>
-                    {% endif %}
-                    {% if spiritual.data.scripture.application %}
-                    <div style="font-size: 13px; color: #666; margin-top: 6px;">{{ spiritual.data.scripture.application }}</div>
-                    {% endif %}
-                </div>
-                {% endif %}
-                
-                {% if spiritual.data.scripture_chapters and not spiritual.data.scriptures and not spiritual.data.scripture %}
-                <div style="margin-top: 12px; padding: 12px; background: #f0f7ff; border-radius: 8px;">
-                    <div style="font-weight: 600; color: #667eea;">Scripture Reference</div>
-                    <div style="margin-top: 6px; color: #333;">{{ spiritual.data.scripture_chapters }}</div>
                 </div>
                 {% endif %}
                 
@@ -650,9 +604,6 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                         <div style="font-size: 13px; color: #666;">{{ talk.speaker }}</div>
                     </div>
                     {% endfor %}
-                    <div style="font-size: 12px; text-align: center; margin-top: 8px;">
-                        <a href="{{ spiritual.data.talk_search_url }}" style="color: #888; text-decoration: none;">More talks on this topic →</a>
-                    </div>
                 </div>
                 {% endif %}
             </div>

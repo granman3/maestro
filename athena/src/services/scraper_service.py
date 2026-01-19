@@ -118,6 +118,53 @@ class ScraperService:
             logger.error(f"Error fetching {url}: {e}")
             return None
     
+    async def scrape_scripture_text(self, url: str) -> Optional[str]:
+        """
+        Scrape scripture text from LDS.org.
+        
+        Args:
+            url: The URL of the scripture chapter.
+            
+        Returns:
+            Combined text of the verses or None.
+        """
+        html = await self._fetch_html(url)
+        if not html:
+            return None
+            
+        try:
+            soup = BeautifulSoup(html, "lxml")
+            
+            # structure: <p class="verse" ...>
+            verses = []
+            
+            # Try specific verse selectors first (more accurate)
+            verse_paragraphs = soup.find_all("p", class_=re.compile(r"verse|para", re.I))
+            
+            if not verse_paragraphs:
+                # Fallback to general paragraphs if specific markers not found
+                verse_paragraphs = soup.find_all("p")
+            
+            for p in verse_paragraphs:
+                text = p.get_text(separator=" ", strip=True)
+                # Filter out navigation or irrelevant text (simple heuristic)
+                if len(text) > 5 and not any(x in text.lower() for x in ["previous", "next", "chapter", "book"]):
+                     verses.append(text)
+            
+            if verses:
+                return "\n\n".join(verses)
+                
+            # Fallback for some layouts: body-block
+            content_div = soup.find("div", class_="body-block")
+            if content_div:
+                return content_div.get_text(separator="\n\n", strip=True)
+
+            return None
+            
+        except Exception as e:
+            logger.error(f"Error scraping scripture text: {e}")
+            return None
+
     async def scrape_luma_events(
         self,
         location: Optional[str] = None,
@@ -1208,54 +1255,72 @@ class ScraperService:
             logger.error(f"Error extracting full lesson content: {e}")
             return None
 
-    async def scrape_scripture_text(self, url: str) -> Optional[str]:
+    async def scrape_gospel_topics_index(self) -> dict[str, str]:
         """
-        Scrape scripture text from LDS.org.
+        Scrape the Gospel Topics index page.
         
-        Args:
-            url: LDS.org scripture URL (e.g., .../ot/gen/1?lang=eng)
-            
         Returns:
-            Text content of the chapter/verses.
+            Dictionary mapping Topic Name to Full URL.
         """
+        url = "https://www.churchofjesuschrist.org/study/general-conference/topics?lang=eng"
+        topic_map = {}
+        
         try:
             html = await self._fetch_html(url)
             if not html:
-                return None
-            
+                return {}
+                
             soup = BeautifulSoup(html, "lxml")
             
-            # LDS.org scriptures usually have verses in <p class="verse"> (approximate)
-            # Or just grab all text and clean it.
-            # Structure often: <p class="verse" id="p1"><span class="verse-number">1</span> ...</p>
+            # Find all links in the main content area
+            # Topic links usually in a list or grid
+            # They should contain "/study/general-conference/topics/"
             
-            verses = []
-            
-            # Try specific verse selectors
-            verse_paragraphs = soup.find_all("p", class_=re.compile(r"verse|para", re.I))
-            if verse_paragraphs:
-                for p in verse_paragraphs:
-                    # Remove footnotes/superscripts if needed?
-                    # Simply get text
-                    text = p.get_text(separator=" ", strip=True)
-                    # Clean up multiple spaces
-                    text = re.sub(r'\s+', ' ', text)
-                    if text:
-                        verses.append(text)
-            
-            if verses:
-                return "\n".join(verses)
-                
-            # Fallback: Just get body text
-            content_div = soup.find("div", class_="body-block") or soup.find("div", class_="article-content")
-            if content_div:
-                return content_div.get_text(separator="\n", strip=True)
-                
-            return None
+            links = soup.find_all("a", href=True)
+            for link in links:
+                href = link["href"]
+                if "/study/general-conference/topics/" in href:
+                    if href.startswith("/"):
+                        full_url = f"https://www.churchofjesuschrist.org{href}"
+                    else:
+                        full_url = href
+                        
+                    # Extract text as key
+                    text = link.get_text(strip=True)
+                    if text and len(text) < 50: # valid topic name length
+                        topic_map[text] = full_url
+                        
+            return topic_map
             
         except Exception as e:
-            logger.error(f"Error scraping scripture text from {url}: {e}")
-            return None
+            logger.error(f"Error scraping gospel topics: {e}")
+            return {}
+
+    async def scrape_talks_by_topic_url(self, topic_url: str, limit: int = 3) -> list[dict]:
+        """
+        Scrape talks from a specific topic page.
+        
+        Args:
+            topic_url: The full URL of the topic page.
+            limit: Max number of talks to return.
+            
+        Returns:
+            List of talk dictionaries.
+        """
+        try:
+            html = await self._fetch_html(topic_url)
+            if not html:
+                return []
+                
+            # Reuse existing talk parser
+            talks = self._parse_conference_talks(html, topic_url)
+            
+            # Return limited number
+            return talks[:limit]
+            
+        except Exception as e:
+            logger.error(f"Error scraping talks for topic {topic_url}: {e}")
+            return []
     
 
 

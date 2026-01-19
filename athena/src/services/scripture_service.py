@@ -14,13 +14,16 @@ class ScriptureService:
 
     def __init__(self, data_path: Path, scraper_service: Optional[Any] = None):
         self.data_path = data_path
-        self.cfm_data = self._load_cfm_data()
+        # Use helper to load the correct 2026 schedule
+        from ..utils.helpers import load_cfm_schedule
+        self.cfm_data = load_cfm_schedule(data_path)
         self.scraper_service = scraper_service
 
     async def get_scripture_text(self, reference: str) -> str:
         """
         Get the actual text for a given scripture reference.
         Tries bible-api.com first (fast, JSON), then falls back to LDS.org scraping.
+        Always returns text content (or an error message), never just a URL.
         """
         if not reference or reference == "Review and Ponder":
              return "No specific verses assigned today. Ponder on previous readings."
@@ -30,7 +33,6 @@ class ScriptureService:
         # Exclusion list (LDS unique books in current OT year: Moses, Abraham)
         is_lds_unique = any(x in reference for x in ["Moses", "Abraham", "Joseph Smith"])
         
-        text = ""
         if not is_lds_unique:
             try:
                 import aiohttp
@@ -51,94 +53,96 @@ class ScriptureService:
                             if text:
                                 return text
             except Exception as e:
-                pass # Fallback to scraping
+                # Fallback to scraping
+                pass
 
         # 2. Fallback to Scraper Service (LDS.org) works for Moses/Abraham too
         if self.scraper_service:
-            # We need to map reference to a URL or use a search/lookup
-            # For simplicity, if we lack a direct URL generator here, we might need to rely on the agent 
-            # to pass the scraper or improve ScraperService to handle "Reference -> URL"
-            # Let's try to construct a basic LDS.org URL if it's Moses/Abraham
-            # Moses: https://www.churchofjesuschrist.org/study/scriptures/pgp/moses/1?lang=eng
-            # Abraham: https://www.churchofjesuschrist.org/study/scriptures/pgp/abr/3?lang=eng
-            
             book_map = {
                 "Moses": "pgp/moses",
                 "Abraham": "pgp/abr",
-                "Genesis": "ot/gen" 
+                "Genesis": "ot/gen",
+                "Exodus": "ot/ex",
+                "Leviticus": "ot/lev",
+                "Numbers": "ot/num",
+                "Deuteronomy": "ot/deut",
+                "Joshua": "ot/josh",
+                "Judges": "ot/judg",
+                "Ruth": "ot/ruth",
+                "1 Samuel": "ot/1-sam",
+                "2 Samuel": "ot/2-sam",
+                "1 Kings": "ot/1-kgs",
+                "2 Kings": "ot/2-kgs",
+                "1 Chronicles": "ot/1-chr",
+                "2 Chronicles": "ot/2-chr",
+                "Ezra": "ot/ezra",
+                "Nehemiah": "ot/neh",
+                "Esther": "ot/esth",
+                "Job": "ot/job",
+                "Psalms": "ot/ps",
+                "Proverbs": "ot/prov",
+                "Ecclesiastes": "ot/eccl",
+                "Song of Solomon": "ot/song",
+                "Isaiah": "ot/isa",
+                "Jeremiah": "ot/jer",
+                "Lamentations": "ot/lam",
+                "Ezekiel": "ot/ezek",
+                "Daniel": "ot/dan",
+                "Hosea": "ot/hos",
+                "Joel": "ot/joel",
+                "Amos": "ot/amos",
+                "Obadiah": "ot/obad",
+                "Jonah": "ot/jonah",
+                "Micah": "ot/mic",
+                "Nahum": "ot/nah",
+                "Habakkuk": "ot/hab",
+                "Zephaniah": "ot/zeph",
+                "Haggai": "ot/hag",
+                "Zechariah": "ot/zech",
+                "Malachi": "ot/mal"
             }
             
             # Simple parser to get book/chapter
+            # Assuming standard format "Book Chapter(:Ver-ses)"
             parts = reference.split()
             if len(parts) >= 2:
-                book = parts[0]
-                chapter_part = parts[-1]
-                # Handle "1 Samuel"
+                # Handle "1 Samuel" vs "Genesis"
                 if parts[0].isdigit():
                     book = f"{parts[0]} {parts[1]}"
+                    chapter_part = parts[-1] 
+                else:
+                    book = parts[0]
+                    chapter_part = parts[-1]
                 
-                # Extract chapter number (ignore verses for URL)
+                # Extract chapter number (ignore verses for URL construction)
+                # LDS.org usually displays the whole chapter even if specific verses are requested
                 chapter = chapter_part.split(':')[0]
                 
+                # Check for hyphen in chapter (e.g. "Genesis 1-2") -> Just take first chapter
+                if '-' in chapter:
+                    chapter = chapter.split('-')[0]
+                
                 slug = book_map.get(book)
-                if not slug and not is_lds_unique: 
-                     # Try generic OT mapping if needed, but Bible API should have caught it
-                     pass
-
+                
                 if slug:
                     url = f"https://www.churchofjesuschrist.org/study/scriptures/{slug}/{chapter}?lang=eng"
-                    # Use scraper to get text
-                    # We might need to expose a generic "fetch text" on Scraper or use existing
-                    # Since ScraperService is available, let's assume we can add/use a method there
-                    # For now, let's just return a link if we can't scrape text easily without a new method
-                    # But user WANTS text. 
-                    # Let's add a `scrape_scripture_text(url)` to ScraperService in next step?
-                    # Or use `get_lesson_full_content` style.
-                    
                     try:
-                         # Requires adding this method to ScraperService or accessing private
-                         text = await self.scraper_service.scrape_scripture_text(url)
-                         if text:
-                             return text
+                        text = await self.scraper_service.scrape_scripture_text(url)
+                        if text:
+                            return text
                     except Exception:
                         pass
-
-        return f"Read {reference} at https://www.churchofjesuschrist.org/study/scriptures"
-
-
-
-    def _load_cfm_data(self) -> List[Dict[str, Any]]:
-        """Load the Come Follow Me JSON data."""
-        cfm_path = self.data_path.parent / "ComeFollowMe.json" # Assuming athena/ComeFollowMe.json
-        # Handle different project structures if needed, but based on file viewing:
-        # data_path is likely .../athena/data
-        # ComeFollowMe.json is in .../athena/
         
-        # Try both locations
-        if not cfm_path.exists():
-            cfm_path = self.data_path / "ComeFollowMe.json"
-        
-        if not cfm_path.exists():
-             # Fallback to parent of data path
-             cfm_path = self.data_path.parent / "ComeFollowMe.json"
-
-        if cfm_path.exists():
-            with open(cfm_path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        return []
+        # Final fallback error message
+        return f"Could not retrieve text for {reference}. Please read at https://www.churchofjesuschrist.org/study/scriptures"
 
     def get_assignment_for_week(self, week_num: int) -> Dict[str, Any]:
         """Get the full assignment entry for a specific week."""
-        # Clean inputs - week_num is 1-based
         if not self.cfm_data:
             return {}
         
-        # Determine index (week 1 is at index 0? Or is week parsing needed?)
-        # The JSON has "week": "December 29-January 4" but no ID.
-        # However, it seems to be in order.
-        if 1 <= week_num <= len(self.cfm_data):
-            return self.cfm_data[week_num - 1]
-        return {}
+        # Access by key since it's a dict now
+        return self.cfm_data.get(week_num, {})
 
     def get_chapters_for_week(self, week_num: int) -> List[ScriptureChapter]:
         """
@@ -154,30 +158,30 @@ class ScriptureService:
 
     def get_daily_chunks(self, week_num: int) -> List[str]:
         """
-        Break the week's chapters into 7 daily chunks.
-        Returns a list of 7 strings (one for each day).
+        Break the week's chapters into 5 daily chunks (Mon-Fri).
+        Sat/Sun (indexes 5, 6) will be empty.
+        Returns a list of 7 strings (0=Mon ... 6=Sun).
         """
         chapters = self.get_chapters_for_week(week_num)
-        if not chapters:
-            return ["No scripture assigned"] * 7
-
         daily_assignments = [""] * 7
         
-        # Strategy: Distribute chapters as evenly as possible
+        if not chapters:
+            return daily_assignments
+
+        # We only assign to days 0-4 (Mon-Fri)
+        work_days = 5
         total_chapters = len(chapters)
         
         if total_chapters == 0:
-             return ["No scripture assigned"] * 7
+             return daily_assignments
 
         # Base items per day
-        base_per_day = total_chapters // 7
-        remainder = total_chapters % 7
+        base_per_day = total_chapters // work_days
+        remainder = total_chapters % work_days
         
         current_idx = 0
-        for day in range(7):
-            # How many chapters for this day?
-            # Distribute remainder over the first few days (or spread out?)
-            # Let's spread out: remainder days get base+1
+        for day in range(work_days):
+            # Distribute remainder over the first few days
             count = base_per_day + (1 if day < remainder else 0)
             
             day_chapters = []
@@ -190,12 +194,7 @@ class ScriptureService:
             if day_chapters:
                 daily_assignments[day] = "; ".join(day_chapters)
             else:
-                # If we have fewer than 7 chapters, some days get "Review"
-                # If total_chapters < 7, base=0, remainder=total.
-                # Days 0 to remainder-1 get 1 chapter.
-                # Days remainder to 6 get empty?
-                # Better: "Ponder and Review"
-                daily_assignments[day] = "Ponder and apply previous readings"
+                 daily_assignments[day] = "Review previous readings"
 
         return daily_assignments
 

@@ -159,39 +159,20 @@ class EmailService:
                 lines.append(f"Come, Follow Me - Week {spiritual.get('week', 'N/A')}")
                 lines.append(lesson.get('title', "This week's lesson"))
                 lines.append("")
-            if spiritual.get("chunk_text"):
-                lines.append("Today's Reading:")
-                lines.append(spiritual["chunk_text"])
-                lines.append("")
-            elif spiritual.get("highlight_paragraph"):
-                lines.append("Today's Reading:")
-                lines.append(spiritual["highlight_paragraph"])
-                lines.append("")
-            
-            # Daily Scripture Reading (New)
             if spiritual.get("daily_scripture_text"):
                 lines.append(f"Daily Scripture: {spiritual.get('daily_scripture_ref', '')}")
                 lines.append(spiritual["daily_scripture_text"])
                 lines.append("")
 
-            if spiritual.get("scriptures"):
-                for scripture in spiritual["scriptures"][:3]:
-                    lines.append(f"{scripture.get('reference', 'Scripture')}")
-                    if scripture.get("text") and len(scripture["text"]) > 50:
-                        lines.append(f'"{scripture["text"]}"')
-                    if scripture.get("application"):
-                        lines.append(scripture["application"])
-                    lines.append("")
-            elif spiritual.get("scripture"):
-                scripture = spiritual["scripture"]
-                lines.append(f"{scripture.get('reference', 'Scripture')}")
-                if scripture.get("text") and len(scripture["text"]) > 50:
-                    lines.append(f'"{scripture["text"]}"')
-                if scripture.get("application"):
-                    lines.append(scripture["application"])
-                lines.append("")
-            elif spiritual.get("summary"):
-                lines.append(spiritual["summary"])
+            # General Conference Talks
+            if spiritual.get("talks"):
+                topic = spiritual.get("topic", "Topic")
+                lines.append(f"General Conference Talks ({topic})")
+                for talk in spiritual["talks"]:
+                    title = talk.get("title", "Talk")
+                    speaker = talk.get("speaker", "Unknown")
+                    url = talk.get("url", "#")
+                    lines.append(f"• {title} ({speaker}) - {url}")
                 lines.append("")
         
         # News
