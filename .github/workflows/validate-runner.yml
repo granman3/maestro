@@ -1,0 +1,15 @@
+name: Validate Self-Hosted Runner
+on:
+  push:
+    branches: [ runner-validation ]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: self-hosted
+    steps:
+      - name: Check Runner
+        run: |
+          echo "Runner is working!"
+          hostname
+          whoami
