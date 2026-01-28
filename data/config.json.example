@@ -1,0 +1,84 @@
+{
+  "location": "City, State",
+  "timezone": "America/New_York",
+  "calendar_ids": [
+    "primary"
+  ],
+  "exam_name": "Network+",
+  "exam_date": null,
+  "event_keywords": [
+    "Tech",
+    "Startups",
+    "AI"
+  ],
+  "state_retention_days": 7,
+  "email_recipient": "",
+  "llm": {
+    "model": "deepseek-chat",
+    "temperature": 0.7,
+    "max_tokens": 2000,
+    "timeout": 120
+  },
+  "agents": {
+    "weather": {
+      "enabled": true,
+      "timeout": 30,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "calendar": {
+      "enabled": true,
+      "timeout": 75,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "social_radar": {
+      "enabled": true,
+      "timeout": 30,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "fitness": {
+      "enabled": true,
+      "timeout": 180,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "wgu": {
+      "enabled": true,
+      "timeout": 180,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "event_scout": {
+      "enabled": true,
+      "timeout": 180,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "spiritual": {
+      "enabled": true,
+      "timeout": 300,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "linguist": {
+      "enabled": true,
+      "timeout": 180,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "ghostwriter": {
+      "enabled": true,
+      "timeout": 180,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    },
+    "news": {
+      "enabled": true,
+      "timeout": 60,
+      "retry_count": 3,
+      "retry_delay": 1.0
+    }
+  }
+}

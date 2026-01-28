@@ -1,0 +1,36 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    env:
+      PROJECT_PATH: ${{ secrets.PROJECT_PATH }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy Files
+        run: |
+          echo "Deploying to $PROJECT_PATH"
+          # Ensure target directory exists
+          mkdir -p "$PROJECT_PATH"
+          
+          # Copy files using rsync
+          # --archive: archive mode
+          # --delete: delete extraneous files from dest dirs (optional, maybe risky if config is there)
+          # We exclude .git, venv, and potentially other ignored files
+          rsync -av --exclude '.git' --exclude 'venv' --exclude '__pycache__' ./ "$PROJECT_PATH/"
+
+      - name: Update dependencies
+        run: |
+          cd "$PROJECT_PATH"
+          if [ ! -d "venv" ]; then
+            python3 -m venv venv
+          fi
+          source venv/bin/activate
+          pip install -r requirements.txt

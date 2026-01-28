@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.env
+.env.*
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.idea/
+.vscode/
+*.log
+*.sqlite
+*.db
+
+# User Data & Secrets
+data/tokens.json
+data/daily_state.json
+data/config.json
+data/archive/
+!data/archive/.gitkeep
+data/failed_emails/
+!data/failed_emails/.gitkeep
+
+# Mac
+.DS_Store
