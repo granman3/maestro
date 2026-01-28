@@ -48,8 +48,8 @@ class Config:
     data_path: Path = field(default_factory=lambda: Path(__file__).parent.parent.parent / "data")
     
     # User settings
-    location: str = "Lehi, UT"
-    timezone: str = "America/Denver"
+    location: str = "City, State"
+    timezone: str = "UTC"
     
     # API Keys (loaded from environment)
     deepseek_api_key: str = ""
@@ -67,10 +67,10 @@ class Config:
     
     # WGU settings
     exam_date: str | None = None
-    exam_name: str = "Network+"
+    exam_name: str = "Certification Name"
     
     # Event Scout keywords
-    event_keywords: list[str] = field(default_factory=lambda: ["Rust", "Network+", "Startups"])
+    event_keywords: list[str] = field(default_factory=lambda: ["Tech", "Startups"])
     
     # LLM configuration
     llm: LLMConfig = field(default_factory=LLMConfig)
