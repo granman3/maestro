@@ -152,6 +152,10 @@ flowchart TB
     python src/main.py
     ```
 
+### Optional: Come, Follow Me PDF
+
+The lesson comes from the Church's website. For an offline fallback, download the 2026 manual from the [Church's website](https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-old-testament-2026?lang=eng) and save it in the project root as `2026_come_follow_me_for_home_and_church_old_testament.pdf`.
+
 ## Configuration
 
 You can tailor the assistant to your specific needs without modifying the code by editing `data/config.json`.
